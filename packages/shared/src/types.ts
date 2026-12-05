@@ -1,0 +1,108 @@
+export enum ApiErrorCode {
+  VALIDATION_ERROR = 'VALIDATION_ERROR',
+  INVALID_CREDENTIALS = 'INVALID_CREDENTIALS',
+  ACCOUNT_NOT_VERIFIED = 'ACCOUNT_NOT_VERIFIED',
+  EMAIL_TAKEN = 'EMAIL_TAKEN',
+  USERNAME_TAKEN = 'USERNAME_TAKEN',
+  INVALID_PHONE = 'INVALID_PHONE',
+  OTP_INVALID = 'OTP_INVALID',
+  OTP_EXPIRED = 'OTP_EXPIRED',
+  OTP_MAX_ATTEMPTS = 'OTP_MAX_ATTEMPTS',
+  OTP_RATE_LIMITED = 'OTP_RATE_LIMITED',
+  OTP_COOLDOWN = 'OTP_COOLDOWN',
+  UNAUTHORIZED = 'UNAUTHORIZED',
+  NOT_FOUND = 'NOT_FOUND',
+  INTERNAL_ERROR = 'INTERNAL_ERROR',
+}
+
+export type OtpPurpose = 'EMAIL_VERIFICATION' | 'PASSWORD_RESET';
+
+export type SessionClientType = 'web' | 'mobile';
+
+export interface ApiErrorDetail {
+  field?: string;
+  message: string;
+}
+
+export interface ApiErrorResponse {
+  success: false;
+  error: {
+    code: ApiErrorCode;
+    message: string;
+    details?: ApiErrorDetail[];
+    retryAfterSeconds?: number;
+  };
+  timestamp: string;
+  path: string;
+}
+
+export interface ApiSuccessResponse<T> {
+  success: true;
+  data: T;
+}
+
+export interface AuthUserDto {
+  id: string;
+  fullName: string;
+  username: string;
+  email: string;
+  phoneNumber: string;
+  phoneCountryCode: string;
+  isEmailVerified: boolean;
+  isPhoneVerified: boolean;
+  emailVerifiedAt: string | null;
+  phoneVerifiedAt: string | null;
+  bio: string | null;
+  profileCompleted: boolean;
+  createdAt: string;
+}
+
+export interface RegisterResult {
+  user: AuthUserDto;
+  verificationEmailSent: boolean;
+  cooldownSeconds: number;
+  message: string;
+}
+
+export interface SendOtpResult {
+  sent: boolean;
+  cooldownSeconds: number;
+  expiresInSeconds: number;
+  message: string;
+}
+
+export interface VerifyEmailResult {
+  verified: boolean;
+  user: AuthUserDto;
+  sessionToken?: string;
+  expiresAt?: string;
+  message: string;
+}
+
+export interface LoginResult {
+  user: AuthUserDto;
+  sessionToken?: string;
+  expiresAt: string;
+}
+
+export interface MeResult {
+  user: AuthUserDto;
+}
+
+export interface LogoutResult {
+  loggedOut: boolean;
+}
+
+export interface UpdateProfileResult {
+  user: AuthUserDto;
+}
+
+export interface PasswordResetRequestResult {
+  requested: boolean;
+  message: string;
+}
+
+export interface PasswordResetConfirmResult {
+  reset: boolean;
+  message: string;
+}

@@ -1,0 +1,18 @@
+{
+  "expo": {
+    "name": "Ping",
+    "slug": "ping",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#07080A",
+    "android": {
+      "package": "com.ping.social",
+      "backgroundColor": "#07080A",
+      "adaptiveIcon": {
+        "backgroundColor": "#07080A"
+      }
+    },
+    "plugins": ["expo-secure-store"]
+  }
+}
