@@ -81,6 +81,7 @@ class InMemoryPrismaMock {
         coverImageUrl: null,
         followersCount: 0,
         followingCount: 0,
+        postsCount: 0,
         profileCompleted: false,
         tokenVersion: 1,
         createdAt: now,

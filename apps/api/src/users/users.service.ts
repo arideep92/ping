@@ -21,6 +21,7 @@ const PUBLIC_PROFILE_SELECT = {
   coverImageUrl: true,
   followersCount: true,
   followingCount: true,
+  postsCount: true,
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -156,7 +157,7 @@ export class UsersService {
       coverImageUrl: user.coverImageUrl,
       followersCount: user.followersCount,
       followingCount: user.followingCount,
-      postsCount: 0,
+      postsCount: user.postsCount,
       createdAt: user.createdAt.toISOString(),
       updatedAt: user.updatedAt.toISOString(),
     };

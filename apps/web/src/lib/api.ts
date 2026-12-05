@@ -1,14 +1,19 @@
 import type {
   ApiErrorResponse,
   ApiSuccessResponse,
+  CreatePostResult,
+  DeletePostResult,
   FollowActionResult,
   FollowListResult,
   FollowStatusResult,
+  GetPostResult,
   LoginResult,
   LogoutResult,
   MeResult,
   PasswordResetConfirmResult,
   PasswordResetRequestResult,
+  PostFeedResult,
+  PostRepliesResult,
   PublicProfileResult,
   RegisterResult,
   SendOtpResult,
@@ -18,6 +23,7 @@ import type {
 } from '@ping/shared';
 import type {
   ConfirmPasswordResetInput,
+  CreatePostInput,
   LoginInput,
   RegisterInput,
   RequestPasswordResetInput,
@@ -211,4 +217,47 @@ export const followApi = {
       method: 'GET',
       cache: 'no-store',
     }),
+};
+
+export const postsApi = {
+  create: (payload: CreatePostInput) =>
+    apiFetch<CreatePostResult>('/posts', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  getById: (id: string) =>
+    apiFetch<GetPostResult>(`/posts/${encodeURIComponent(id)}`, {
+      method: 'GET',
+      cache: 'no-store',
+    }),
+
+  delete: (id: string) =>
+    apiFetch<DeletePostResult>(`/posts/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  getUserPosts: (username: string, cursor?: string | null, limit = 20) =>
+    apiFetch<PostFeedResult>(
+      `/users/${encodeURIComponent(username)}/posts?${buildPaginationQuery(cursor, limit)}`,
+      {
+        method: 'GET',
+        cache: 'no-store',
+      },
+    ),
+
+  getFeed: (cursor?: string | null, limit = 20) =>
+    apiFetch<PostFeedResult>(`/feed?${buildPaginationQuery(cursor, limit)}`, {
+      method: 'GET',
+      cache: 'no-store',
+    }),
+
+  getReplies: (id: string, cursor?: string | null, limit = 20) =>
+    apiFetch<PostRepliesResult>(
+      `/posts/${encodeURIComponent(id)}/replies?${buildPaginationQuery(cursor, limit)}`,
+      {
+        method: 'GET',
+        cache: 'no-store',
+      },
+    ),
 };

@@ -45,6 +45,7 @@ class FollowPrismaMock {
       coverImageUrl: null,
       followersCount: 0,
       followingCount: 0,
+      postsCount: 0,
       profileCompleted: true,
       tokenVersion: 1,
       createdAt: now,

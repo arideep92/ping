@@ -17,6 +17,11 @@ enum SessionClientType {
   MOBILE
 }
 
+enum MediaType {
+  IMAGE
+  VIDEO
+}
+
 model User {
   id               String     @id @default(cuid())
   fullName         String
@@ -34,6 +39,7 @@ model User {
   coverImageUrl    String?
   followersCount   Int        @default(0)
   followingCount   Int        @default(0)
+  postsCount       Int        @default(0)
   profileCompleted Boolean    @default(false)
   tokenVersion     Int        @default(1)
   createdAt        DateTime   @default(now())
@@ -42,6 +48,7 @@ model User {
   sessions         Session[]
   following        Follow[]   @relation("UserFollowing")
   followers        Follow[]   @relation("UserFollowers")
+  posts            Post[]
 
   @@index([phoneNumber])
   @@index([createdAt])
@@ -59,6 +66,36 @@ model Follow {
   @@unique([followerId, followingId])
   @@index([followingId, createdAt, id])
   @@index([followerId, createdAt, id])
+}
+
+model Post {
+  id           String      @id @default(cuid())
+  authorId     String
+  author       User        @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  content      String
+  likesCount   Int         @default(0)
+  repliesCount Int         @default(0)
+  repostsCount Int         @default(0)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  deletedAt    DateTime?
+  media        PostMedia[]
+
+  @@index([authorId, deletedAt, createdAt, id])
+  @@index([deletedAt, createdAt, id])
+}
+
+model PostMedia {
+  id        String    @id @default(cuid())
+  postId    String
+  post      Post      @relation(fields: [postId], references: [id], onDelete: Cascade)
+  mediaUrl  String
+  mediaType MediaType @default(IMAGE)
+  altText   String?
+  position  Int       @default(0)
+  createdAt DateTime  @default(now())
+
+  @@index([postId, position])
 }
 
 model EmailOtp {

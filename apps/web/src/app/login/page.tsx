@@ -31,8 +31,8 @@ export default function LoginPage() {
 
     setSubmitting(true);
     try {
-      await authApi.login(parsed.data);
-      router.push('/profile-setup');
+      const res = await authApi.login(parsed.data);
+      router.push(res.user.profileCompleted ? '/home' : '/profile-setup');
     } catch (error) {
       if (error instanceof ApiClientError) {
         setErrorMsg(error.message);

@@ -11,6 +11,7 @@ export enum ApiErrorCode {
   OTP_RATE_LIMITED = 'OTP_RATE_LIMITED',
   OTP_COOLDOWN = 'OTP_COOLDOWN',
   UNAUTHORIZED = 'UNAUTHORIZED',
+  FORBIDDEN = 'FORBIDDEN',
   NOT_FOUND = 'NOT_FOUND',
   CANNOT_FOLLOW_SELF = 'CANNOT_FOLLOW_SELF',
   INTERNAL_ERROR = 'INTERNAL_ERROR',
@@ -122,6 +123,63 @@ export interface FollowListResult {
     followersCount: number;
     followingCount: number;
   };
+}
+
+export type PostMediaType = 'IMAGE' | 'VIDEO';
+
+export interface PostMediaDto {
+  id: string;
+  mediaUrl: string;
+  mediaType: PostMediaType;
+  altText: string | null;
+  position: number;
+  createdAt: string;
+}
+
+export interface PostAuthorDto {
+  id: string;
+  fullName: string;
+  username: string;
+  avatarUrl: string | null;
+}
+
+export interface PostDto {
+  id: string;
+  authorId: string;
+  content: string;
+  author: PostAuthorDto;
+  media: PostMediaDto[];
+  likesCount: number;
+  repliesCount: number;
+  repostsCount: number;
+  isOwner: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreatePostResult {
+  post: PostDto;
+}
+
+export interface GetPostResult {
+  post: PostDto;
+}
+
+export interface DeletePostResult {
+  deleted: boolean;
+  id: string;
+}
+
+export interface PostFeedResult {
+  items: PostDto[];
+  nextCursor: string | null;
+  hasMore: boolean;
+}
+
+export interface PostRepliesResult {
+  items: PostDto[];
+  nextCursor: string | null;
+  hasMore: boolean;
 }
 
 export interface UsernameAvailabilityResult {

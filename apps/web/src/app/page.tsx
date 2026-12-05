@@ -41,10 +41,10 @@ export default function WelcomePage() {
         <nav className="flex items-center gap-3">
           {!checkingSession && currentUser ? (
             <Link
-              href="/profile-setup"
+              href="/home"
               className="inline-flex items-center gap-2 rounded-full bg-[#1D9BF0] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#1A8CD8]"
             >
-              Continue as @{currentUser.username}
+              Open Home Feed
               <ArrowRight className="h-4 w-4" />
             </Link>
           ) : (

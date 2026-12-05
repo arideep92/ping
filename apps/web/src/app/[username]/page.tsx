@@ -1,16 +1,27 @@
 'use client';
 
-import type { AuthUserDto, PublicUserProfileDto } from '@ping/shared';
-import { ArrowLeft, Calendar, FileText, LogOut, Pencil, Settings, UserX } from 'lucide-react';
+import type { AuthUserDto, PostDto, PostFeedResult, PublicUserProfileDto } from '@ping/shared';
+import {
+  ArrowLeft,
+  Calendar,
+  FileText,
+  Home,
+  Loader2,
+  LogOut,
+  Pencil,
+  Settings,
+  UserX,
+} from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { EditProfileModal } from '@/components/EditProfileModal';
 import { FollowButton } from '@/components/FollowButton';
 import { PingLogo } from '@/components/PingLogo';
+import { PostCard } from '@/components/PostCard';
 import { ProfileAvatar } from '@/components/ProfileAvatar';
 import { ThemeToggle } from '@/components/ThemeToggle';
-import { ApiClientError, authApi, usersApi } from '@/lib/api';
+import { ApiClientError, authApi, postsApi, usersApi } from '@/lib/api';
 
 type TabKey = 'posts' | 'replies' | 'media';
 
@@ -36,6 +47,9 @@ export default function PublicProfilePage() {
   const [coverError, setCoverError] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>('posts');
   const [editOpen, setEditOpen] = useState(false);
+  const [postsFeed, setPostsFeed] = useState<PostFeedResult | null>(null);
+  const [posts, setPosts] = useState<PostDto[]>([]);
+  const [loadingMorePosts, setLoadingMorePosts] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -44,13 +58,19 @@ export default function PublicProfilePage() {
     setErrorMsg(null);
     setCoverError(false);
 
-    Promise.all([usersApi.getPublicProfile(rawUsername), usersApi.me().catch(() => null)])
-      .then(([profileRes, meRes]) => {
+    Promise.all([
+      usersApi.getPublicProfile(rawUsername),
+      postsApi.getUserPosts(rawUsername).catch(() => null),
+      usersApi.me().catch(() => null),
+    ])
+      .then(([profileRes, postsRes, meRes]) => {
         if (!active) return;
         setProfile(profileRes.profile);
         setIsOwner(profileRes.isOwner);
         setIsFollowing(profileRes.isFollowing);
         setFollowError(null);
+        setPostsFeed(postsRes);
+        setPosts(postsRes?.items ?? []);
         setViewer(meRes?.user ?? null);
       })
       .catch((error) => {
@@ -98,6 +118,25 @@ export default function PublicProfilePage() {
     setIsOwner(false);
   };
 
+  const handleLoadMorePosts = async () => {
+    if (!postsFeed?.hasMore || !postsFeed.nextCursor || loadingMorePosts) return;
+    setLoadingMorePosts(true);
+    try {
+      const next = await postsApi.getUserPosts(rawUsername, postsFeed.nextCursor);
+      setPostsFeed(next);
+      setPosts((prev) => [...prev, ...next.items]);
+    } finally {
+      setLoadingMorePosts(false);
+    }
+  };
+
+  const displayedPosts =
+    activeTab === 'media'
+      ? posts.filter((p) => p.media.length > 0)
+      : activeTab === 'replies'
+        ? []
+        : posts;
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-[#07080A] dark:text-[#F3F5F8]">
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/85 backdrop-blur-md dark:border-[#1D2330] dark:bg-[#07080A]/85">
@@ -126,6 +165,14 @@ export default function PublicProfilePage() {
             <ThemeToggle />
             {viewer ? (
               <>
+                <Link
+                  href="/home"
+                  aria-label="Home timeline"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-[#1D2330] dark:bg-[#0E1117] dark:text-[#94A0B8] dark:hover:border-[#343F57] dark:hover:text-[#F3F5F8]"
+                >
+                  <Home className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Home</span>
+                </Link>
                 <Link
                   href="/settings/profile"
                   aria-label="Profile settings"
@@ -337,24 +384,63 @@ export default function PublicProfilePage() {
               })}
             </div>
 
-            {/* Posts Empty State */}
-            <div className="px-6 py-16 text-center">
-              <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-slate-200 bg-slate-100 text-slate-400 dark:border-[#1D2330] dark:bg-[#11151E] dark:text-[#66728A]">
-                <FileText className="h-5 w-5" />
+            {/* Posts List / Empty State */}
+            {displayedPosts.length === 0 ? (
+              <div className="px-6 py-16 text-center">
+                <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-slate-200 bg-slate-100 text-slate-400 dark:border-[#1D2330] dark:bg-[#11151E] dark:text-[#66728A]">
+                  <FileText className="h-5 w-5" />
+                </div>
+                <h2 className="mt-4 text-base font-semibold text-slate-900 dark:text-[#F3F5F8]">
+                  {activeTab === 'posts'
+                    ? 'No posts yet'
+                    : activeTab === 'replies'
+                      ? 'No replies yet'
+                      : 'No media yet'}
+                </h2>
+                <p className="mt-1 text-sm text-slate-500 dark:text-[#66728A]">
+                  {isOwner
+                    ? 'When you publish posts on Ping, they will appear here.'
+                    : `@${profile.username} hasn't shared anything here yet.`}
+                </p>
+                {isOwner && activeTab === 'posts' ? (
+                  <Link
+                    href="/home"
+                    className="mt-5 inline-flex items-center rounded-full bg-[#1D9BF0] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1A8CD8]"
+                  >
+                    Write your first post
+                  </Link>
+                ) : null}
               </div>
-              <h2 className="mt-4 text-base font-semibold text-slate-900 dark:text-[#F3F5F8]">
-                {activeTab === 'posts'
-                  ? 'No posts yet'
-                  : activeTab === 'replies'
-                    ? 'No replies yet'
-                    : 'No media yet'}
-              </h2>
-              <p className="mt-1 text-sm text-slate-500 dark:text-[#66728A]">
-                {isOwner
-                  ? 'When you publish posts on Ping, they will appear here.'
-                  : `@${profile.username} hasn't shared anything here yet.`}
-              </p>
-            </div>
+            ) : (
+              <div>
+                {displayedPosts.map((post) => (
+                  <PostCard
+                    key={post.id}
+                    post={post}
+                    onDeleted={(deletedId) => {
+                      setPosts((prev) => prev.filter((item) => item.id !== deletedId));
+                      setProfile((prev) =>
+                        prev ? { ...prev, postsCount: Math.max(0, prev.postsCount - 1) } : prev,
+                      );
+                    }}
+                  />
+                ))}
+
+                {activeTab === 'posts' && postsFeed?.hasMore ? (
+                  <div className="p-4 text-center">
+                    <button
+                      type="button"
+                      onClick={handleLoadMorePosts}
+                      disabled={loadingMorePosts}
+                      className="inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white px-5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60 dark:border-[#232A3B] dark:bg-[#0E1117] dark:text-[#94A0B8] dark:hover:text-[#F3F5F8]"
+                    >
+                      {loadingMorePosts ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                      Load more
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            )}
           </div>
         )}
       </main>

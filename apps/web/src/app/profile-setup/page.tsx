@@ -224,11 +224,17 @@ export default function ProfileSetupPage() {
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
               <div className="flex items-center gap-4 text-xs">
                 <Link
-                  href={`/${user.username}`}
+                  href="/home"
                   className="inline-flex items-center gap-1 font-medium text-[#1D9BF0] hover:underline"
                 >
-                  View public profile
+                  Go to Home feed
                   <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+                <Link
+                  href={`/${user.username}`}
+                  className="text-[#94A0B8] transition-colors hover:text-[#F3F5F8]"
+                >
+                  View profile
                 </Link>
                 <Link
                   href="/settings/profile"
