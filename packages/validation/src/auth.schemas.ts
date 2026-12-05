@@ -157,6 +157,11 @@ export const checkUsernameSchema = z.object({
   username: usernameSchema,
 });
 
+export const followPaginationQuerySchema = z.object({
+  cursor: z.string().trim().min(1).max(128).optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+
 export const requestPasswordResetSchema = z.object({
   email: emailSchema,
 });
@@ -174,5 +179,6 @@ export type LoginInput = z.infer<typeof loginSchema>;
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 export type UpdateUserProfileInput = z.infer<typeof updateUserProfileSchema>;
 export type CheckUsernameInput = z.infer<typeof checkUsernameSchema>;
+export type FollowPaginationQueryInput = z.infer<typeof followPaginationQuerySchema>;
 export type RequestPasswordResetInput = z.infer<typeof requestPasswordResetSchema>;
 export type ConfirmPasswordResetInput = z.infer<typeof confirmPasswordResetSchema>;

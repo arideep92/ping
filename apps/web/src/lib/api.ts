@@ -1,6 +1,9 @@
 import type {
   ApiErrorResponse,
   ApiSuccessResponse,
+  FollowActionResult,
+  FollowListResult,
+  FollowStatusResult,
   LoginResult,
   LogoutResult,
   MeResult,
@@ -151,4 +154,61 @@ export const usersApi = {
         cache: 'no-store',
       },
     ),
+};
+
+function buildPaginationQuery(cursor?: string | null, limit = 20): string {
+  const params = new URLSearchParams();
+  params.set('limit', String(limit));
+  if (cursor) {
+    params.set('cursor', cursor);
+  }
+  return params.toString();
+}
+
+export const followApi = {
+  follow: (username: string) =>
+    apiFetch<FollowActionResult>(`/users/${encodeURIComponent(username)}/follow`, {
+      method: 'POST',
+    }),
+
+  unfollow: (username: string) =>
+    apiFetch<FollowActionResult>(`/users/${encodeURIComponent(username)}/follow`, {
+      method: 'DELETE',
+    }),
+
+  getStatus: (username: string) =>
+    apiFetch<FollowStatusResult>(`/users/${encodeURIComponent(username)}/follow-status`, {
+      method: 'GET',
+      cache: 'no-store',
+    }),
+
+  getFollowers: (username: string, cursor?: string | null, limit = 20) =>
+    apiFetch<FollowListResult>(
+      `/users/${encodeURIComponent(username)}/followers?${buildPaginationQuery(cursor, limit)}`,
+      {
+        method: 'GET',
+        cache: 'no-store',
+      },
+    ),
+
+  getFollowing: (username: string, cursor?: string | null, limit = 20) =>
+    apiFetch<FollowListResult>(
+      `/users/${encodeURIComponent(username)}/following?${buildPaginationQuery(cursor, limit)}`,
+      {
+        method: 'GET',
+        cache: 'no-store',
+      },
+    ),
+
+  getMyFollowers: (cursor?: string | null, limit = 20) =>
+    apiFetch<FollowListResult>(`/users/me/followers?${buildPaginationQuery(cursor, limit)}`, {
+      method: 'GET',
+      cache: 'no-store',
+    }),
+
+  getMyFollowing: (cursor?: string | null, limit = 20) =>
+    apiFetch<FollowListResult>(`/users/me/following?${buildPaginationQuery(cursor, limit)}`, {
+      method: 'GET',
+      cache: 'no-store',
+    }),
 };

@@ -139,6 +139,10 @@ class ProfilePrismaMock {
       return { ...updated };
     },
   };
+
+  follow = {
+    findUnique: async (): Promise<null> => null,
+  };
 }
 
 runUsersTests();

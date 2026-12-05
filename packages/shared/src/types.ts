@@ -12,6 +12,7 @@ export enum ApiErrorCode {
   OTP_COOLDOWN = 'OTP_COOLDOWN',
   UNAUTHORIZED = 'UNAUTHORIZED',
   NOT_FOUND = 'NOT_FOUND',
+  CANNOT_FOLLOW_SELF = 'CANNOT_FOLLOW_SELF',
   INTERNAL_ERROR = 'INTERNAL_ERROR',
 }
 
@@ -79,6 +80,48 @@ export interface PublicUserProfileDto {
 export interface PublicProfileResult {
   profile: PublicUserProfileDto;
   isOwner: boolean;
+  isFollowing: boolean;
+}
+
+export interface FollowActionResult {
+  following: boolean;
+  targetUsername: string;
+  followersCount: number;
+  followingCount: number;
+}
+
+export interface FollowStatusResult {
+  username: string;
+  following: boolean;
+  followedBy: boolean;
+  isSelf: boolean;
+  followersCount: number;
+  followingCount: number;
+}
+
+export interface FollowUserSummaryDto {
+  id: string;
+  fullName: string;
+  username: string;
+  bio: string | null;
+  avatarUrl: string | null;
+  followersCount: number;
+  followingCount: number;
+  isFollowing: boolean;
+  isSelf: boolean;
+  followedAt: string;
+}
+
+export interface FollowListResult {
+  items: FollowUserSummaryDto[];
+  nextCursor: string | null;
+  hasMore: boolean;
+  profile: {
+    username: string;
+    fullName: string;
+    followersCount: number;
+    followingCount: number;
+  };
 }
 
 export interface UsernameAvailabilityResult {

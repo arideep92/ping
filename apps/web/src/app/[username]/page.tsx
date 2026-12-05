@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { EditProfileModal } from '@/components/EditProfileModal';
+import { FollowButton } from '@/components/FollowButton';
 import { PingLogo } from '@/components/PingLogo';
 import { ProfileAvatar } from '@/components/ProfileAvatar';
 import { ThemeToggle } from '@/components/ThemeToggle';
@@ -27,6 +28,8 @@ export default function PublicProfilePage() {
   const [profile, setProfile] = useState<PublicUserProfileDto | null>(null);
   const [viewer, setViewer] = useState<AuthUserDto | null>(null);
   const [isOwner, setIsOwner] = useState(false);
+  const [isFollowing, setIsFollowing] = useState(false);
+  const [followError, setFollowError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -46,6 +49,8 @@ export default function PublicProfilePage() {
         if (!active) return;
         setProfile(profileRes.profile);
         setIsOwner(profileRes.isOwner);
+        setIsFollowing(profileRes.isFollowing);
+        setFollowError(null);
         setViewer(meRes?.user ?? null);
       })
       .catch((error) => {
@@ -228,8 +233,30 @@ export default function PublicProfilePage() {
                       Edit profile
                     </button>
                   </div>
-                ) : null}
+                ) : (
+                  <div className="pt-3 flex items-center gap-2">
+                    <FollowButton
+                      username={profile.username}
+                      initialFollowing={isFollowing}
+                      isSelf={false}
+                      onUpdated={(res) => {
+                        setFollowError(null);
+                        setIsFollowing(res.following);
+                        setProfile((prev) =>
+                          prev ? { ...prev, followersCount: res.followersCount } : prev,
+                        );
+                      }}
+                      onError={(msg) => setFollowError(msg)}
+                    />
+                  </div>
+                )}
               </div>
+
+              {followError ? (
+                <p role="alert" className="mt-2.5 text-xs text-rose-500 dark:text-rose-400">
+                  {followError}
+                </p>
+              ) : null}
 
               {/* Identity & Bio */}
               <div className="mt-3.5">
@@ -258,18 +285,24 @@ export default function PublicProfilePage() {
                 </div>
 
                 <div className="mt-3.5 flex items-center gap-5 text-sm">
-                  <span>
+                  <Link
+                    href={`/${profile.username}/following`}
+                    className="transition-colors hover:underline"
+                  >
                     <strong className="font-semibold text-slate-900 dark:text-[#F3F5F8]">
                       {profile.followingCount}
                     </strong>{' '}
                     <span className="text-slate-500 dark:text-[#66728A]">Following</span>
-                  </span>
-                  <span>
+                  </Link>
+                  <Link
+                    href={`/${profile.username}/followers`}
+                    className="transition-colors hover:underline"
+                  >
                     <strong className="font-semibold text-slate-900 dark:text-[#F3F5F8]">
                       {profile.followersCount}
                     </strong>{' '}
                     <span className="text-slate-500 dark:text-[#66728A]">Followers</span>
-                  </span>
+                  </Link>
                 </div>
               </div>
             </div>

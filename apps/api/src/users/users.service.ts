@@ -161,9 +161,26 @@ export class UsersService {
       updatedAt: user.updatedAt.toISOString(),
     };
 
+    const isOwner = viewerUserId !== undefined && viewerUserId === user.id;
+    let isFollowing = false;
+
+    if (viewerUserId && !isOwner) {
+      const relation = await this.prisma.follow.findUnique({
+        where: {
+          followerId_followingId: {
+            followerId: viewerUserId,
+            followingId: user.id,
+          },
+        },
+        select: { id: true },
+      });
+      isFollowing = Boolean(relation);
+    }
+
     return {
       profile,
-      isOwner: viewerUserId !== undefined && viewerUserId === user.id,
+      isOwner,
+      isFollowing,
     };
   }
 }
