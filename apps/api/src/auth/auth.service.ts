@@ -63,8 +63,13 @@ export class AuthService {
       emailVerifiedAt: user.emailVerifiedAt ? user.emailVerifiedAt.toISOString() : null,
       phoneVerifiedAt: user.phoneVerifiedAt ? user.phoneVerifiedAt.toISOString() : null,
       bio: user.bio,
+      avatarUrl: user.avatarUrl,
+      coverImageUrl: user.coverImageUrl,
+      followersCount: user.followersCount,
+      followingCount: user.followingCount,
       profileCompleted: user.profileCompleted,
       createdAt: user.createdAt.toISOString(),
+      updatedAt: user.updatedAt.toISOString(),
     };
   }
 

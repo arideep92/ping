@@ -4,6 +4,7 @@ import { AUTH_CONSTANTS, type AuthUserDto } from '@ping/shared';
 import { updateProfileSchema } from '@ping/validation';
 import {
   AlertCircle,
+  ArrowRight,
   CheckCircle2,
   Loader2,
   LogOut,
@@ -11,6 +12,7 @@ import {
   PhoneOff,
   UserCheck,
 } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
 import { FormInput } from '@/components/FormInput';
@@ -219,10 +221,22 @@ export default function ProfileSetupPage() {
               />
             </div>
 
-            <div className="flex items-center justify-between pt-2">
-              <p className="text-xs text-[#66728A]">
-                Feeds, communities &amp; direct messages arrive in the next milestone.
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+              <div className="flex items-center gap-4 text-xs">
+                <Link
+                  href={`/${user.username}`}
+                  className="inline-flex items-center gap-1 font-medium text-[#1D9BF0] hover:underline"
+                >
+                  View public profile
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+                <Link
+                  href="/settings/profile"
+                  className="text-[#94A0B8] transition-colors hover:text-[#F3F5F8]"
+                >
+                  Avatar &amp; cover settings
+                </Link>
+              </div>
               <button
                 type="submit"
                 disabled={saving}

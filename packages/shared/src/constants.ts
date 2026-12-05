@@ -13,6 +13,7 @@ export const AUTH_CONSTANTS = {
   FULL_NAME_MIN_LENGTH: 2,
   FULL_NAME_MAX_LENGTH: 60,
   BIO_MAX_LENGTH: 160,
+  IMAGE_URL_MAX_LENGTH: 2048,
 } as const;
 
 export const RESERVED_USERNAMES = new Set([

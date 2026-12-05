@@ -30,6 +30,10 @@ model User {
   emailVerifiedAt  DateTime?
   phoneVerifiedAt  DateTime?
   bio              String?
+  avatarUrl        String?
+  coverImageUrl    String?
+  followersCount   Int        @default(0)
+  followingCount   Int        @default(0)
   profileCompleted Boolean    @default(false)
   tokenVersion     Int        @default(1)
   createdAt        DateTime   @default(now())

@@ -116,17 +116,45 @@ export const loginSchema = z.object({
   clientType: clientTypeSchema,
 });
 
+export const bioSchema = z
+  .string()
+  .trim()
+  .max(
+    AUTH_CONSTANTS.BIO_MAX_LENGTH,
+    `Bio must be at most ${AUTH_CONSTANTS.BIO_MAX_LENGTH} characters`,
+  );
+
+export const imageUrlSchema = z
+  .union([
+    z.literal(''),
+    z.null(),
+    z
+      .string()
+      .trim()
+      .max(AUTH_CONSTANTS.IMAGE_URL_MAX_LENGTH, 'Image URL is too long')
+      .url('Enter a valid URL starting with http:// or https://')
+      .refine((url) => /^https?:\/\//i.test(url), {
+        message: 'Image URL must use http:// or https://',
+      }),
+  ])
+  .transform((val) => (val === '' || val === null ? null : val));
+
 export const updateProfileSchema = z.object({
   fullName: fullNameSchema.optional(),
-  bio: z
-    .string()
-    .trim()
-    .max(
-      AUTH_CONSTANTS.BIO_MAX_LENGTH,
-      `Bio must be at most ${AUTH_CONSTANTS.BIO_MAX_LENGTH} characters`,
-    )
-    .optional(),
+  bio: bioSchema.optional(),
   profileCompleted: z.boolean().optional(),
+});
+
+export const updateUserProfileSchema = z.object({
+  fullName: fullNameSchema.optional(),
+  username: usernameSchema.optional(),
+  bio: z.union([bioSchema, z.null()]).optional(),
+  avatarUrl: imageUrlSchema.optional(),
+  coverImageUrl: imageUrlSchema.optional(),
+});
+
+export const checkUsernameSchema = z.object({
+  username: usernameSchema,
 });
 
 export const requestPasswordResetSchema = z.object({
@@ -144,5 +172,7 @@ export type SendOtpInput = z.infer<typeof sendOtpSchema>;
 export type VerifyEmailInput = z.infer<typeof verifyEmailSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
+export type UpdateUserProfileInput = z.infer<typeof updateUserProfileSchema>;
+export type CheckUsernameInput = z.infer<typeof checkUsernameSchema>;
 export type RequestPasswordResetInput = z.infer<typeof requestPasswordResetSchema>;
 export type ConfirmPasswordResetInput = z.infer<typeof confirmPasswordResetSchema>;

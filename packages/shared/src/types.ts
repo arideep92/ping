@@ -53,8 +53,38 @@ export interface AuthUserDto {
   emailVerifiedAt: string | null;
   phoneVerifiedAt: string | null;
   bio: string | null;
+  avatarUrl: string | null;
+  coverImageUrl: string | null;
+  followersCount: number;
+  followingCount: number;
   profileCompleted: boolean;
   createdAt: string;
+  updatedAt: string;
+}
+
+export interface PublicUserProfileDto {
+  id: string;
+  fullName: string;
+  username: string;
+  bio: string | null;
+  avatarUrl: string | null;
+  coverImageUrl: string | null;
+  followersCount: number;
+  followingCount: number;
+  postsCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PublicProfileResult {
+  profile: PublicUserProfileDto;
+  isOwner: boolean;
+}
+
+export interface UsernameAvailabilityResult {
+  username: string;
+  available: boolean;
+  reason?: string;
 }
 
 export interface RegisterResult {

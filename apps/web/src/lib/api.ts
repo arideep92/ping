@@ -6,9 +6,11 @@ import type {
   MeResult,
   PasswordResetConfirmResult,
   PasswordResetRequestResult,
+  PublicProfileResult,
   RegisterResult,
   SendOtpResult,
   UpdateProfileResult,
+  UsernameAvailabilityResult,
   VerifyEmailResult,
 } from '@ping/shared';
 import type {
@@ -18,6 +20,7 @@ import type {
   RequestPasswordResetInput,
   SendOtpInput,
   UpdateProfileInput,
+  UpdateUserProfileInput,
   VerifyEmailInput,
 } from '@ping/validation';
 
@@ -119,4 +122,33 @@ export const authApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+};
+
+export const usersApi = {
+  me: () =>
+    apiFetch<MeResult>('/users/me', {
+      method: 'GET',
+      cache: 'no-store',
+    }),
+
+  updateMe: (payload: UpdateUserProfileInput) =>
+    apiFetch<UpdateProfileResult>('/users/me', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  getPublicProfile: (username: string) =>
+    apiFetch<PublicProfileResult>(`/users/${encodeURIComponent(username)}`, {
+      method: 'GET',
+      cache: 'no-store',
+    }),
+
+  checkUsername: (username: string) =>
+    apiFetch<UsernameAvailabilityResult>(
+      `/users/check-username?username=${encodeURIComponent(username)}`,
+      {
+        method: 'GET',
+        cache: 'no-store',
+      },
+    ),
 };
