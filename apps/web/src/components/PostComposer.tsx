@@ -7,7 +7,7 @@ import {
   type PostDto,
 } from '@ping/shared';
 import { createPostSchema } from '@ping/validation';
-import { AlertCircle, ExternalLink, Image as ImageIcon, Loader2, X } from 'lucide-react';
+import { AlertCircle, ExternalLink, Image as ImageIcon, Loader2, RotateCw, X } from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -31,6 +31,7 @@ interface PostComposerProps {
 
 interface ComposerImageItem {
   localId: string;
+  file: File;
   previewUrl: string;
   status: 'uploading' | 'ready' | 'error';
   progress: number;
@@ -40,12 +41,35 @@ interface ComposerImageItem {
   error?: string;
 }
 
+type AllowedImageMime = 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif';
+
 const RING_RADIUS = 10;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 const UPLOAD_RING_RADIUS = 16;
 const UPLOAD_RING_CIRCUMFERENCE = 2 * Math.PI * UPLOAD_RING_RADIUS;
-const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+const ALLOWED_MIME_TYPES = new Set<AllowedImageMime>([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+]);
 const URL_DETECT_REGEX = /https:\/\/[^\s<>()]+/i;
+
+async function readImageDimensions(
+  file: File,
+): Promise<{ width: number; height: number } | undefined> {
+  try {
+    if (typeof createImageBitmap === 'function') {
+      const bitmap = await createImageBitmap(file);
+      const dims = { width: bitmap.width, height: bitmap.height };
+      bitmap.close();
+      return dims.width > 0 && dims.height > 0 ? dims : undefined;
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
 
 function extractFirstHttpsUrl(text: string): string | null {
   const match = text.match(URL_DETECT_REGEX);
@@ -151,6 +175,58 @@ export function PostComposer({
     el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
   };
 
+  const uploadSingleImage = useCallback(
+    async (localId: string, file: File) => {
+      const mimeType = file.type.toLowerCase() as AllowedImageMime;
+      setImages((prev) =>
+        prev.map((item) =>
+          item.localId === localId
+            ? { ...item, status: 'uploading', progress: 5, error: undefined }
+            : item,
+        ),
+      );
+
+      try {
+        const dims = await readImageDimensions(file);
+        const presign = await postsApi.presignMedia({
+          mimeType,
+          fileSize: file.size,
+          ...(dims ? { width: dims.width, height: dims.height } : {}),
+        });
+
+        await postsApi.putToPresignedUrl(presign.uploadUrl, file, presign.headers, (pct) => {
+          setImages((prev) =>
+            prev.map((item) => (item.localId === localId ? { ...item, progress: pct } : item)),
+          );
+        });
+
+        setImages((prev) =>
+          prev.map((item) =>
+            item.localId === localId
+              ? {
+                  ...item,
+                  status: 'ready',
+                  progress: 100,
+                  attachmentId: presign.attachmentId,
+                  uploadedUrl: resolveMediaUrl(presign.publicUrl),
+                  error: undefined,
+                }
+              : item,
+          ),
+        );
+      } catch (error) {
+        const msg = error instanceof ApiClientError ? error.message : 'Upload failed.';
+        setImages((prev) =>
+          prev.map((item) =>
+            item.localId === localId ? { ...item, status: 'error', error: msg } : item,
+          ),
+        );
+        pushToast({ variant: 'error', title: 'Image upload failed', description: msg });
+      }
+    },
+    [pushToast],
+  );
+
   const handleFilesSelected = useCallback(
     async (fileList: FileList | File[]) => {
       const files = Array.from(fileList);
@@ -174,7 +250,8 @@ export function PostComposer({
       }
 
       for (const file of selected) {
-        if (!ALLOWED_MIME_TYPES.has(file.type.toLowerCase())) {
+        const mimeType = file.type.toLowerCase() as AllowedImageMime;
+        if (!ALLOWED_MIME_TYPES.has(mimeType)) {
           pushToast({
             variant: 'error',
             title: 'Unsupported file type',
@@ -199,46 +276,18 @@ export function PostComposer({
           ...prev,
           {
             localId,
+            file,
             previewUrl,
             status: 'uploading',
-            progress: 10,
+            progress: 5,
             altText: '',
           },
         ]);
 
-        void postsApi
-          .uploadMedia(file, (pct) => {
-            setImages((prev) =>
-              prev.map((item) => (item.localId === localId ? { ...item, progress: pct } : item)),
-            );
-          })
-          .then((uploaded) => {
-            setImages((prev) =>
-              prev.map((item) =>
-                item.localId === localId
-                  ? {
-                      ...item,
-                      status: 'ready',
-                      progress: 100,
-                      attachmentId: uploaded.id,
-                      uploadedUrl: resolveMediaUrl(uploaded.url),
-                    }
-                  : item,
-              ),
-            );
-          })
-          .catch((error) => {
-            const msg = error instanceof ApiClientError ? error.message : 'Upload failed.';
-            setImages((prev) =>
-              prev.map((item) =>
-                item.localId === localId ? { ...item, status: 'error', error: msg } : item,
-              ),
-            );
-            pushToast({ variant: 'error', title: 'Image upload failed', description: msg });
-          });
+        void uploadSingleImage(localId, file);
       }
     },
-    [images.length, pushToast],
+    [images.length, pushToast, uploadSingleImage],
   );
 
   const handleRemoveImage = (localId: string) => {
@@ -456,9 +505,17 @@ export function PostComposer({
                     ) : null}
 
                     {item.status === 'error' ? (
-                      <div className="absolute inset-0 flex flex-col items-center justify-center bg-rose-950/80 p-2 text-center text-[11px] text-rose-200">
-                        <AlertCircle className="mb-1 h-4 w-4 text-rose-400" />
+                      <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-rose-950/85 p-2 text-center text-[11px] text-rose-100">
+                        <AlertCircle className="h-4 w-4 text-rose-400" />
                         <span className="line-clamp-2">{item.error ?? 'Failed'}</span>
+                        <button
+                          type="button"
+                          onClick={() => void uploadSingleImage(item.localId, item.file)}
+                          className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-semibold text-white hover:bg-[var(--accent)]"
+                        >
+                          <RotateCw className="h-2.5 w-2.5" />
+                          Retry
+                        </button>
                       </div>
                     ) : null}
 

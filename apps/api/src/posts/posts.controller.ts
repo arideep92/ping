@@ -10,28 +10,26 @@ import {
   Post,
   Query,
   Req,
-  UploadedFile,
   UseGuards,
-  UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
-import {
-  AUTH_CONSTANTS,
-  type ApiSuccessResponse,
-  type CreatePostResult,
-  type DeletePostResult,
-  type GetPostResult,
-  type LinkPreviewResult,
-  type PostFeedResult,
-  type UploadedPostMediaResult,
+import type {
+  ApiSuccessResponse,
+  CreatePostResult,
+  DeletePostResult,
+  GetPostResult,
+  LinkPreviewResult,
+  PostFeedResult,
+  PresignPostMediaResult,
 } from '@ping/shared';
 import {
   createPostSchema,
   linkPreviewQuerySchema,
   postPaginationQuerySchema,
+  presignPostMediaSchema,
   type CreatePostInput,
   type LinkPreviewQueryInput,
   type PostPaginationQueryInput,
+  type PresignPostMediaInput,
 } from '@ping/validation';
 import type { Request } from 'express';
 import { AuthGuard, resolveOptionalUserId } from '../auth/auth.guard';
@@ -41,7 +39,7 @@ import { CurrentAuth } from '../auth/current-auth.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { RateLimit, RateLimitGuard } from '../common/rate-limit/rate-limit.guard';
 import { LinkPreviewService } from './link-preview.service';
-import { PostMediaService, type UploadedFilePayload } from './post-media.service';
+import { PostMediaService } from './post-media.service';
 import { PostsService } from './posts.service';
 
 @Controller('posts')
@@ -53,20 +51,15 @@ export class PostsController {
     @Inject(AuthService) private readonly authService: AuthService,
   ) {}
 
-  @Post('media')
+  @Post('media/presign')
   @UseGuards(AuthGuard, RateLimitGuard)
-  @RateLimit({ keyPrefix: 'posts:media', limit: 20, windowSeconds: 60 })
-  @UseInterceptors(
-    FileInterceptor('file', {
-      limits: { fileSize: AUTH_CONSTANTS.POST_MEDIA_MAX_BYTES },
-    }),
-  )
+  @RateLimit({ keyPrefix: 'posts:media:presign', limit: 20, windowSeconds: 60 })
   @HttpCode(HttpStatus.CREATED)
-  async uploadMedia(
+  async presignMedia(
     @CurrentAuth() auth: AuthenticatedContext,
-    @UploadedFile() file: UploadedFilePayload | undefined,
-  ): Promise<ApiSuccessResponse<UploadedPostMediaResult>> {
-    const data = await this.postMediaService.uploadPostImage(auth.user.id, file);
+    @Body(new ZodValidationPipe(presignPostMediaSchema)) body: PresignPostMediaInput,
+  ): Promise<ApiSuccessResponse<PresignPostMediaResult>> {
+    const data = await this.postMediaService.presignPostMedia(auth.user.id, body);
     return { success: true, data };
   }
 

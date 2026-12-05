@@ -157,6 +157,16 @@ export interface UploadedPostMediaResult {
   mimeType: string;
 }
 
+export interface PresignPostMediaResult {
+  attachmentId: string;
+  uploadUrl: string;
+  publicUrl: string;
+  headers: {
+    'Content-Type': string;
+  };
+  expiresIn: number;
+}
+
 export interface PostLinkPreviewDto {
   id: string;
   url: string;

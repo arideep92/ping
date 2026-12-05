@@ -1,15 +1,13 @@
 import 'reflect-metadata';
-import { mkdirSync } from 'node:fs';
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AUTH_CONSTANTS, ApiErrorCode } from '@ping/shared';
 import cookieParser from 'cookie-parser';
-import express, { type NextFunction, type Request, type Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { loadAppConfig } from './config/env';
-import { POST_UPLOADS_DIR, UPLOADS_ROOT_DIR } from './posts/post-media.service';
 
 async function bootstrap(): Promise<void> {
   const initialEnv = process.env['NODE_ENV'] ?? 'development';
@@ -27,18 +25,6 @@ async function bootstrap(): Promise<void> {
     }),
   );
   app.use(cookieParser());
-
-  mkdirSync(POST_UPLOADS_DIR, { recursive: true });
-  app.use(
-    '/uploads',
-    express.static(UPLOADS_ROOT_DIR, {
-      maxAge: '7d',
-      setHeaders: (res: Response) => {
-        res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-        res.setHeader('X-Content-Type-Options', 'nosniff');
-      },
-    }),
-  );
 
   // Defense-in-depth CSRF Origin check for cookie-authenticated state-changing requests
   const mutatingMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);

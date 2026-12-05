@@ -18,6 +18,7 @@ import {
 } from '@ping/validation';
 import { AppException } from '../common/errors/app-exception';
 import { PrismaService } from '../prisma/prisma.service';
+import { StorageService } from '../storage/storage.service';
 import { LinkPreviewService } from './link-preview.service';
 
 export const POST_SELECT = {
@@ -125,6 +126,9 @@ export class PostsService {
     @Optional()
     @Inject(LinkPreviewService)
     private readonly linkPreviewService?: LinkPreviewService,
+    @Optional()
+    @Inject(StorageService)
+    private readonly storageService?: StorageService,
   ) {}
 
   async hydratePosts(
@@ -250,27 +254,59 @@ export class PostsService {
       resolvedPreview = await this.linkPreviewService.unfurl(input.linkPreviewUrl);
     }
 
-    const created = await this.prisma.$transaction(async (tx) => {
-      if (attachmentEntries.length > 0) {
-        const ids = attachmentEntries.map((entry) => entry.id);
-        const existingAttachments = await tx.postAttachment.findMany({
-          where: {
-            id: { in: ids },
-            uploaderId: authorId,
-            postId: null,
-          },
-          select: { id: true },
-        });
+    if (attachmentEntries.length > 0) {
+      const ids = attachmentEntries.map((entry) => entry.id);
+      const existingAttachments = await this.prisma.postAttachment.findMany({
+        where: { id: { in: ids } },
+        select: {
+          id: true,
+          uploaderId: true,
+          postId: true,
+          status: true,
+          objectKey: true,
+        },
+      });
 
-        if (existingAttachments.length !== ids.length) {
+      if (existingAttachments.length !== ids.length) {
+        throw new AppException({
+          code: ApiErrorCode.NOT_FOUND,
+          statusCode: HttpStatus.NOT_FOUND,
+          message: 'One or more attachments were not found',
+        });
+      }
+
+      for (const att of existingAttachments) {
+        if (att.uploaderId !== authorId) {
+          throw new AppException({
+            code: ApiErrorCode.FORBIDDEN,
+            statusCode: HttpStatus.FORBIDDEN,
+            message: 'You do not have permission to attach one or more images',
+          });
+        }
+        if (att.postId !== null || att.status === 'READY') {
           throw new AppException({
             code: ApiErrorCode.VALIDATION_ERROR,
             statusCode: HttpStatus.BAD_REQUEST,
-            message: 'One or more attachments are invalid or already attached to another post',
+            message: 'One or more attachments are already attached to another post',
           });
         }
       }
 
+      if (this.storageService) {
+        const checks = await Promise.all(
+          existingAttachments.map((att) => this.storageService!.verifyObjectExists(att.objectKey)),
+        );
+        if (checks.some((exists) => !exists)) {
+          throw new AppException({
+            code: ApiErrorCode.VALIDATION_ERROR,
+            statusCode: HttpStatus.BAD_REQUEST,
+            message: 'Uploaded image was not found in storage. Please re-upload.',
+          });
+        }
+      }
+    }
+
+    const created = await this.prisma.$transaction(async (tx) => {
       const post = await tx.post.create({
         data: {
           authorId,
@@ -310,6 +346,7 @@ export class PostsService {
           where: { id: entry.id },
           data: {
             postId: post.id,
+            status: 'READY',
             position: idx,
             altText: entry.altText,
           },

@@ -8,6 +8,7 @@ import { InteractionsModule } from './interactions/interactions.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { PostsModule } from './posts/posts.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { StorageModule } from './storage/storage.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -17,6 +18,7 @@ import { UsersModule } from './users/users.module';
       envFilePath: ['../../.env', '.env'],
     }),
     PrismaModule,
+    StorageModule,
     RateLimitModule,
     NotificationsModule,
     AuthModule,

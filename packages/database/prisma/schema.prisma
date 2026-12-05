@@ -22,6 +22,11 @@ enum MediaType {
   VIDEO
 }
 
+enum PostAttachmentStatus {
+  PENDING
+  READY
+}
+
 enum NotificationType {
   LIKE
   REPLY
@@ -121,20 +126,23 @@ model PostMedia {
 }
 
 model PostAttachment {
-  id         String   @id @default(cuid())
+  id         String               @id @default(cuid())
   postId     String?
-  post       Post?    @relation(fields: [postId], references: [id], onDelete: Cascade)
+  post       Post?                @relation(fields: [postId], references: [id], onDelete: Cascade)
   uploaderId String?
+  status     PostAttachmentStatus @default(PENDING)
+  objectKey  String               @unique
   url        String
   mimeType   String
   width      Int
   height     Int
   altText    String?
-  position   Int      @default(0)
-  createdAt  DateTime @default(now())
+  position   Int                  @default(0)
+  createdAt  DateTime             @default(now())
 
   @@index([postId, position])
   @@index([uploaderId, postId])
+  @@index([status, createdAt])
 }
 
 model PostLinkPreview {

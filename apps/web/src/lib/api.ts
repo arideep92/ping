@@ -30,11 +30,11 @@ import {
   PostLikeResult,
   PostRepliesResult,
   PostRepostResult,
+  PresignPostMediaResult,
   PublicProfileResult,
   RegisterResult,
   SendOtpResult,
   UpdateProfileResult,
-  UploadedPostMediaResult,
   UsernameAvailabilityResult,
   VerifyEmailResult,
 } from '@ping/shared';
@@ -43,6 +43,7 @@ import type {
   CreatePostInput,
   CreateReplyInput,
   LoginInput,
+  PresignPostMediaInput,
   RegisterInput,
   RequestPasswordResetInput,
   SendOtpInput,
@@ -253,14 +254,26 @@ export const postsApi = {
       body: JSON.stringify(payload),
     }),
 
-  uploadMedia: (
+  presignMedia: (payload: PresignPostMediaInput) =>
+    apiFetch<PresignPostMediaResult>('/posts/media/presign', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  putToPresignedUrl: (
+    uploadUrl: string,
     file: File,
+    headers: Record<string, string>,
     onProgress?: (percent: number) => void,
-  ): Promise<UploadedPostMediaResult> =>
+  ): Promise<void> =>
     new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
-      xhr.open('POST', `${API_BASE_URL}/posts/media`, true);
-      xhr.withCredentials = true;
+      xhr.open('PUT', uploadUrl, true);
+      xhr.withCredentials = false;
+
+      for (const [key, value] of Object.entries(headers)) {
+        xhr.setRequestHeader(key, value);
+      }
 
       xhr.upload.onprogress = (event) => {
         if (event.lengthComputable && onProgress) {
@@ -269,44 +282,32 @@ export const postsApi = {
       };
 
       xhr.onload = () => {
-        let parsed: ApiSuccessResponse<UploadedPostMediaResult> | ApiErrorResponse | null = null;
-        try {
-          parsed = JSON.parse(xhr.responseText) as
-            ApiSuccessResponse<UploadedPostMediaResult> | ApiErrorResponse;
-        } catch {
-          parsed = null;
-        }
-
-        if (
-          xhr.status >= 200 &&
-          xhr.status < 300 &&
-          parsed &&
-          'success' in parsed &&
-          parsed.success
-        ) {
-          resolve(parsed.data);
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve();
           return;
         }
-
-        const errMessage =
-          parsed && 'error' in parsed ? parsed.error.message : 'Unable to upload image.';
-        const errCode =
-          parsed && 'error' in parsed ? parsed.error.code : ApiErrorCode.INTERNAL_ERROR;
-        reject(new ApiClientError(xhr.status || 500, { code: errCode, message: errMessage }));
+        const message =
+          xhr.status === 403
+            ? 'Upload link expired. Please retry.'
+            : `Storage upload failed (${xhr.status}).`;
+        reject(
+          new ApiClientError(xhr.status || 500, {
+            code: ApiErrorCode.INTERNAL_ERROR,
+            message,
+          }),
+        );
       };
 
       xhr.onerror = () => {
         reject(
           new ApiClientError(0, {
             code: ApiErrorCode.INTERNAL_ERROR,
-            message: 'Network error while uploading image.',
+            message: 'Network error while uploading image to storage.',
           }),
         );
       };
 
-      const formData = new FormData();
-      formData.append('file', file);
-      xhr.send(formData);
+      xhr.send(file);
     }),
 
   getLinkPreview: (url: string) =>

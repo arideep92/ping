@@ -30,6 +30,19 @@ export const postMediaItemSchema = z.object({
     .optional(),
 });
 
+export const presignPostMediaSchema = z.object({
+  mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp', 'image/gif'], {
+    message: 'Unsupported image type. Allowed: JPEG, PNG, WebP, GIF.',
+  }),
+  fileSize: z
+    .number()
+    .int()
+    .min(1, 'File cannot be empty')
+    .max(AUTH_CONSTANTS.POST_MEDIA_MAX_BYTES, 'Image must be 5 MB or smaller'),
+  width: z.number().int().min(1).max(20000).optional(),
+  height: z.number().int().min(1).max(20000).optional(),
+});
+
 export const postAttachmentInputSchema = z.object({
   id: z.string().trim().min(1, 'Attachment ID is required').max(128),
   altText: z
@@ -90,6 +103,7 @@ export const postPaginationQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 
+export type PresignPostMediaInput = z.infer<typeof presignPostMediaSchema>;
 export type PostMediaItemInput = z.infer<typeof postMediaItemSchema>;
 export type PostAttachmentInput = z.infer<typeof postAttachmentInputSchema>;
 export type LinkPreviewQueryInput = z.infer<typeof linkPreviewQuerySchema>;

@@ -14,13 +14,13 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test, { after, before, beforeEach } from 'node:test';
 import 'reflect-metadata';
-import sharp from 'sharp';
 import request from 'supertest';
 import { AppModule } from '../app.module';
 import { CryptoService } from '../auth/crypto.service';
 import { AllExceptionsFilter } from '../common/filters/all-exceptions.filter';
 import { EmailService } from '../email/email.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { StorageService } from '../storage/storage.service';
 import { assertSafeExternalUrl, isPrivateOrUnsafeIp } from './link-preview.service';
 
 class PostsPrismaMock {
@@ -382,6 +382,8 @@ class PostsPrismaMock {
     create: async (args: {
       data: {
         uploaderId?: string | null;
+        status?: 'PENDING' | 'READY';
+        objectKey: string;
         url: string;
         mimeType: string;
         width: number;
@@ -393,6 +395,8 @@ class PostsPrismaMock {
         id: randomUUID(),
         postId: null,
         uploaderId: args.data.uploaderId ?? null,
+        status: args.data.status ?? 'PENDING',
+        objectKey: args.data.objectKey,
         url: args.data.url,
         mimeType: args.data.mimeType,
         width: args.data.width,
@@ -405,27 +409,43 @@ class PostsPrismaMock {
       return { ...att };
     },
     findMany: async (args: {
-      where: { id?: { in: string[] }; uploaderId?: string; postId?: string | null };
-    }): Promise<Array<{ id: string }>> => {
-      return this.attachments
-        .filter((a) => {
-          const matchId = !args.where.id?.in || args.where.id.in.includes(a.id);
-          const matchUploader =
-            args.where.uploaderId === undefined || a.uploaderId === args.where.uploaderId;
-          const matchPost = args.where.postId === undefined || a.postId === args.where.postId;
-          return matchId && matchUploader && matchPost;
-        })
-        .map((a) => ({ id: a.id }));
+      where: {
+        id?: { in: string[] };
+        uploaderId?: string;
+        postId?: string | null;
+        status?: 'PENDING' | 'READY';
+      };
+    }): Promise<PostAttachment[]> => {
+      return this.attachments.filter((a) => {
+        const matchId = !args.where.id?.in || args.where.id.in.includes(a.id);
+        const matchUploader =
+          args.where.uploaderId === undefined || a.uploaderId === args.where.uploaderId;
+        const matchPost = args.where.postId === undefined || a.postId === args.where.postId;
+        const matchStatus = args.where.status === undefined || a.status === args.where.status;
+        return matchId && matchUploader && matchPost && matchStatus;
+      });
     },
     update: async (args: {
       where: { id: string };
-      data: { postId?: string | null; position?: number; altText?: string | null };
+      data: {
+        postId?: string | null;
+        status?: 'PENDING' | 'READY';
+        position?: number;
+        altText?: string | null;
+      };
     }): Promise<PostAttachment> => {
       const idx = this.attachments.findIndex((a) => a.id === args.where.id);
       if (idx === -1) throw new Error('Attachment not found');
       const updated: PostAttachment = { ...this.attachments[idx]!, ...args.data };
       this.attachments[idx] = updated;
       return { ...updated };
+    },
+    deleteMany: async (args: { where: { id?: { in: string[] } } }): Promise<{ count: number }> => {
+      const before = this.attachments.length;
+      if (args.where.id?.in) {
+        this.attachments = this.attachments.filter((a) => !args.where.id!.in.includes(a.id));
+      }
+      return { count: before - this.attachments.length };
     },
   };
 
@@ -455,6 +475,18 @@ runPostsTests();
 function runPostsTests(): void {
   const prismaMock = new PostsPrismaMock();
   const crypto = new CryptoService();
+  const uploadedObjectKeys = new Set<string>();
+  const storageMock = {
+    buildPostMediaKey: (userId: string, mimeType: string) =>
+      `posts/${userId}/${randomUUID()}.${mimeType.split('/')[1] === 'jpeg' ? 'jpg' : mimeType.split('/')[1]}`,
+    getPublicUrl: (key: string) => `https://media.ping.test/${key}`,
+    createPresignedUploadUrl: async ({ objectKey }: { objectKey: string }) =>
+      `https://r2.ping.test/upload/${objectKey}?X-Amz-Signature=mock`,
+    verifyObjectExists: async (objectKey: string) => uploadedObjectKeys.has(objectKey),
+    deleteObject: async (objectKey: string) => {
+      uploadedObjectKeys.delete(objectKey);
+    },
+  };
 
   let app: Awaited<
     ReturnType<ReturnType<typeof Test.createTestingModule>['compile']>
@@ -470,6 +502,8 @@ function runPostsTests(): void {
     })
       .overrideProvider(PrismaService)
       .useValue(prismaMock)
+      .overrideProvider(StorageService)
+      .useValue(storageMock)
       .overrideProvider(EmailService)
       .useValue({ sendOtpEmail: async () => true })
       .compile();
@@ -482,6 +516,7 @@ function runPostsTests(): void {
 
   beforeEach(() => {
     prismaMock.reset();
+    uploadedObjectKeys.clear();
   });
 
   after(async () => {
@@ -673,45 +708,48 @@ function runPostsTests(): void {
     assert.equal(adaProfilePosts.body.data.items.length, 0);
   });
 
-  void test('Image upload validates MIME/magic bytes, enforces 4-attachment cap, and serializes attachments', async () => {
+  void test('Presigned S3/R2 upload validates MIME/size, ownership, HeadObject existence, and >4 attachment cap', async () => {
     const server = app.getHttpServer();
     const ada = prismaMock.seedUser({ username: 'ada_media' });
     const adaToken = 'ada-media-token';
     prismaMock.seedSession(ada.id, crypto.hashSessionToken(adaToken));
 
-    // Reject invalid text payload disguised as PNG
+    const grace = prismaMock.seedUser({ username: 'grace_media' });
+    const graceToken = 'grace-media-token';
+    prismaMock.seedSession(grace.id, crypto.hashSessionToken(graceToken));
+
+    // Reject disallowed MIME type
     await request(server)
-      .post('/posts/media')
+      .post('/posts/media/presign')
       .set('Authorization', `Bearer ${adaToken}`)
-      .attach('file', Buffer.from('not-a-real-image'), {
-        filename: 'fake.png',
-        contentType: 'image/png',
-      })
+      .send({ mimeType: 'application/pdf', fileSize: 1024 })
       .expect(400);
 
-    // Upload valid PNG generated with sharp
-    const pngBuffer = await sharp({
-      create: { width: 12, height: 10, channels: 3, background: { r: 255, g: 77, b: 45 } },
-    })
-      .png()
-      .toBuffer();
+    // Reject oversized file (> 5 MB)
+    await request(server)
+      .post('/posts/media/presign')
+      .set('Authorization', `Bearer ${adaToken}`)
+      .send({ mimeType: 'image/png', fileSize: 5_242_881 })
+      .expect(400);
 
-    const uploadIds: string[] = [];
+    // Presign 5 attachments for Ada
+    const presigned: Array<{ attachmentId: string; objectKey: string }> = [];
     for (let i = 0; i < 5; i += 1) {
       const res = await request(server)
-        .post('/posts/media')
+        .post('/posts/media/presign')
         .set('Authorization', `Bearer ${adaToken}`)
-        .attach('file', pngBuffer, {
-          filename: `img-${i}.png`,
-          contentType: 'image/png',
-        })
+        .send({ mimeType: 'image/png', fileSize: 1024, width: 120, height: 80 })
         .expect(201);
 
-      assert.equal(res.body.data.mimeType, 'image/png');
-      assert.equal(res.body.data.width, 12);
-      assert.equal(res.body.data.height, 10);
-      assert.ok(res.body.data.url.startsWith('/uploads/posts/'));
-      uploadIds.push(res.body.data.id);
+      assert.ok(res.body.data.attachmentId);
+      assert.ok(res.body.data.uploadUrl.startsWith('https://r2.ping.test/upload/'));
+      assert.ok(res.body.data.publicUrl.startsWith('https://media.ping.test/posts/'));
+      assert.equal(res.body.data.headers['Content-Type'], 'image/png');
+      assert.equal(res.body.data.expiresIn, 120);
+
+      const att = prismaMock.attachments.find((a) => a.id === res.body.data.attachmentId)!;
+      assert.equal(att.status, 'PENDING');
+      presigned.push({ attachmentId: att.id, objectKey: att.objectKey });
     }
 
     // Reject > 4 attachments on post creation
@@ -720,19 +758,43 @@ function runPostsTests(): void {
       .set('Authorization', `Bearer ${adaToken}`)
       .send({
         content: 'Too many images',
-        attachmentIds: uploadIds,
+        attachmentIds: presigned.map((p) => p.attachmentId),
       })
       .expect(400);
 
-    // Create post with 2 attachments + alt text
+    // Reject cross-user ownership (Grace cannot attach Ada's attachmentId)
+    await request(server)
+      .post('/posts')
+      .set('Authorization', `Bearer ${graceToken}`)
+      .send({
+        content: 'Trying to steal attachment',
+        attachments: [{ id: presigned[0]!.attachmentId }],
+      })
+      .expect(403);
+
+    // Reject when S3/R2 HeadObjectCommand confirms object was NOT uploaded yet
+    await request(server)
+      .post('/posts')
+      .set('Authorization', `Bearer ${adaToken}`)
+      .send({
+        content: 'Missing S3 object',
+        attachments: [{ id: presigned[0]!.attachmentId }],
+      })
+      .expect(400);
+
+    // Simulate direct PUT upload to S3/R2 for first 2 attachments
+    uploadedObjectKeys.add(presigned[0]!.objectKey);
+    uploadedObjectKeys.add(presigned[1]!.objectKey);
+
+    // Create post with 2 verified attachments + alt text
     const createdRes = await request(server)
       .post('/posts')
       .set('Authorization', `Bearer ${adaToken}`)
       .send({
-        content: 'Signal & Paper gallery',
+        content: 'Signal & Paper S3 gallery',
         attachments: [
-          { id: uploadIds[0], altText: 'Vermilion square one' },
-          { id: uploadIds[1], altText: 'Vermilion square two' },
+          { id: presigned[0]!.attachmentId, altText: 'Vermilion square one' },
+          { id: presigned[1]!.attachmentId, altText: 'Vermilion square two' },
         ],
       })
       .expect(201);
@@ -740,6 +802,9 @@ function runPostsTests(): void {
     assert.equal(createdRes.body.data.post.attachments.length, 2);
     assert.equal(createdRes.body.data.post.attachments[0].altText, 'Vermilion square one');
     assert.equal(createdRes.body.data.post.attachments[1].position, 1);
+
+    const updatedAtt = prismaMock.attachments.find((a) => a.id === presigned[0]!.attachmentId)!;
+    assert.equal(updatedAtt.status, 'READY');
 
     // Verify attachments appear in GET /posts/:id and GET /feed
     const fetched = await request(server)
