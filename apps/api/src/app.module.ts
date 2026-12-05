@@ -2,7 +2,10 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { AppController } from './app.controller';
 import { AuthModule } from './auth/auth.module';
+import { RateLimitModule } from './common/rate-limit/rate-limit.module';
 import { FollowModule } from './follow/follow.module';
+import { InteractionsModule } from './interactions/interactions.module';
+import { NotificationsModule } from './notifications/notifications.module';
 import { PostsModule } from './posts/posts.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { UsersModule } from './users/users.module';
@@ -14,9 +17,12 @@ import { UsersModule } from './users/users.module';
       envFilePath: ['../../.env', '.env'],
     }),
     PrismaModule,
+    RateLimitModule,
+    NotificationsModule,
     AuthModule,
     FollowModule,
     PostsModule,
+    InteractionsModule,
     UsersModule,
   ],
   controllers: [AppController],

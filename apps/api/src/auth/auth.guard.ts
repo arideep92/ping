@@ -24,6 +24,18 @@ export function extractSessionToken(request: Request): string | undefined {
   return undefined;
 }
 
+export async function resolveOptionalUserId(
+  authService: AuthService,
+  request: Request,
+): Promise<string | undefined> {
+  const token = extractSessionToken(request);
+  if (!token) {
+    return undefined;
+  }
+  const auth = await authService.validateSession(token);
+  return auth?.user.id;
+}
+
 @Injectable()
 export class AuthGuard implements CanActivate {
   constructor(@Inject(AuthService) private readonly authService: AuthService) {}

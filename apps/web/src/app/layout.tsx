@@ -1,4 +1,6 @@
 import type { Metadata } from 'next';
+import { NotificationsProvider } from '@/components/NotificationsProvider';
+import { ToastProvider } from '@/components/ToastProvider';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -14,8 +16,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className="dark">
-      <body className="min-h-screen bg-[#07080A] font-sans text-[#F3F5F8] antialiased">
-        {children}
+      <body className="min-h-screen bg-[var(--bg-canvas)] font-sans text-[var(--text-primary)] antialiased">
+        <ToastProvider>
+          <NotificationsProvider>{children}</NotificationsProvider>
+        </ToastProvider>
       </body>
     </html>
   );

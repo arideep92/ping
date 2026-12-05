@@ -8,6 +8,7 @@ import {
 } from '@ping/shared';
 import { usernameSchema, type FollowPaginationQueryInput } from '@ping/validation';
 import { AppException } from '../common/errors/app-exception';
+import { InteractionEventsService } from '../notifications/interaction-events.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 const SUMMARY_USER_SELECT = {
@@ -30,7 +31,11 @@ const TARGET_USER_SELECT = {
 
 @Injectable()
 export class FollowService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(InteractionEventsService)
+    private readonly interactionEvents: InteractionEventsService,
+  ) {}
 
   async followUser(followerId: string, rawTargetUsername: string): Promise<FollowActionResult> {
     const target = await this.findVerifiedTargetByUsername(rawTargetUsername);
@@ -72,10 +77,20 @@ export class FollowService {
       ]);
 
       return {
+        insertedCount: inserted.count,
         followersCount: updatedTarget?.followersCount ?? target.followersCount,
         followingCount: updatedCurrent?.followingCount ?? 0,
       };
     });
+
+    if (result.insertedCount === 1) {
+      await this.interactionEvents.emitInteraction({
+        type: 'USER_FOLLOWED',
+        actorId: followerId,
+        recipientId: target.id,
+        createdAt: new Date().toISOString(),
+      });
+    }
 
     return {
       following: true,

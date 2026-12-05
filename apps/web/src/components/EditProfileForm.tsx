@@ -154,10 +154,10 @@ export function EditProfileForm({
   };
 
   const inputBase =
-    'w-full rounded-xl border bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:outline-none disabled:opacity-50 dark:bg-[#090B0F] dark:text-[#F3F5F8] dark:placeholder:text-[#556075]';
+    'w-full rounded-xl border bg-[var(--bg-input)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors focus:outline-none disabled:opacity-50';
 
   const inputNormal =
-    'border-slate-200 hover:border-slate-300 focus:border-[#1D9BF0] focus:ring-2 focus:ring-[#1D9BF0]/20 dark:border-[#232A3B] dark:hover:border-[#323C54]';
+    'border-[var(--border-subtle)] hover:border-[var(--border-strong)] focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-ring)]';
   const inputErr = 'border-rose-500/70 focus:border-rose-400 focus:ring-2 focus:ring-rose-500/20';
 
   return (
@@ -345,7 +345,7 @@ export function EditProfileForm({
             type="button"
             onClick={onCancel}
             disabled={saving}
-            className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-[#232A3B] dark:bg-[#0E1117] dark:text-[#94A0B8] dark:hover:text-[#F3F5F8]"
+            className="rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 py-2 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
           >
             Cancel
           </button>
@@ -354,7 +354,7 @@ export function EditProfileForm({
         <button
           type="submit"
           disabled={saving || availability.status === 'checking'}
-          className="inline-flex items-center gap-2 rounded-xl bg-[#1D9BF0] px-5 py-2.5 text-sm font-semibold text-white transition-all hover:bg-[#1A8CD8] disabled:cursor-not-allowed disabled:opacity-60"
+          className="inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-5 py-2 text-sm font-semibold text-white transition-all hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-60"
         >
           {saving ? (
             <>

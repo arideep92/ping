@@ -8,7 +8,7 @@ import type {
 } from '@ping/shared';
 import { updateUserProfileSchema, type UpdateUserProfileInput } from '@ping/validation';
 import type { Request } from 'express';
-import { AuthGuard, extractSessionToken } from '../auth/auth.guard';
+import { AuthGuard, resolveOptionalUserId } from '../auth/auth.guard';
 import { AuthService } from '../auth/auth.service';
 import type { AuthenticatedContext } from '../auth/auth.types';
 import { CurrentAuth } from '../auth/current-auth.decorator';
@@ -44,7 +44,7 @@ export class UsersController {
     @Query('username') username = '',
     @Req() req: Request,
   ): Promise<ApiSuccessResponse<UsernameAvailabilityResult>> {
-    const viewerUserId = await this.resolveOptionalUserId(req);
+    const viewerUserId = await resolveOptionalUserId(this.authService, req);
     const data = await this.usersService.checkUsernameAvailability(username, viewerUserId);
     return { success: true, data };
   }
@@ -54,17 +54,8 @@ export class UsersController {
     @Param('username') username: string,
     @Req() req: Request,
   ): Promise<ApiSuccessResponse<PublicProfileResult>> {
-    const viewerUserId = await this.resolveOptionalUserId(req);
+    const viewerUserId = await resolveOptionalUserId(this.authService, req);
     const data = await this.usersService.getPublicProfile(username, viewerUserId);
     return { success: true, data };
-  }
-
-  private async resolveOptionalUserId(req: Request): Promise<string | undefined> {
-    const token = extractSessionToken(req);
-    if (!token) {
-      return undefined;
-    }
-    const auth = await this.authService.validateSession(token);
-    return auth?.user.id;
   }
 }

@@ -1,30 +1,26 @@
 'use client';
 
 import type { AuthUserDto, PostDto, PostFeedResult } from '@ping/shared';
-import {
-  AlertCircle,
-  Loader2,
-  LogOut,
-  MessageSquarePlus,
-  RefreshCw,
-  Settings,
-  User,
-} from 'lucide-react';
-import Link from 'next/link';
+import { AlertCircle, Loader2, RefreshCw, Sparkles } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
-import { PingLogo } from '@/components/PingLogo';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AppShell } from '@/components/AppShell';
 import { PostCard } from '@/components/PostCard';
 import { PostComposer } from '@/components/PostComposer';
-import { ThemeToggle } from '@/components/ThemeToggle';
-import { authApi, postsApi, usersApi } from '@/lib/api';
+import { useToast } from '@/components/ToastProvider';
+import { postsApi, usersApi } from '@/lib/api';
+
+type FeedFilter = 'all' | 'following';
 
 export default function HomeTimelinePage() {
   const router = useRouter();
+  const { pushToast } = useToast();
   const [user, setUser] = useState<AuthUserDto | null>(null);
   const [feed, setFeed] = useState<PostFeedResult | null>(null);
   const [posts, setPosts] = useState<PostDto[]>([]);
+  const [filter, setFilter] = useState<FeedFilter>('all');
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -48,13 +44,20 @@ export default function HomeTimelinePage() {
   }, [loadInitial]);
 
   const handleRefreshFeed = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
     setErrorMsg(null);
     try {
       const feedRes = await postsApi.getFeed();
       setFeed(feedRes);
       setPosts(feedRes.items);
+      pushToast({ variant: 'info', title: 'Timeline refreshed' });
     } catch (error) {
-      setErrorMsg(error instanceof Error ? error.message : 'Unable to refresh timeline.');
+      const message = error instanceof Error ? error.message : 'Unable to refresh timeline.';
+      setErrorMsg(message);
+      pushToast({ variant: 'error', title: 'Refresh failed', description: message });
+    } finally {
+      setRefreshing(false);
     }
   };
 
@@ -65,141 +68,178 @@ export default function HomeTimelinePage() {
     try {
       const next = await postsApi.getFeed(feed.nextCursor);
       setFeed(next);
-      setPosts((prev) => [...prev, ...next.items]);
+      setPosts((prev) => {
+        const seen = new Set(prev.map((item) => item.id));
+        const uniqueNext = next.items.filter((item) => !seen.has(item.id));
+        return [...prev, ...uniqueNext];
+      });
     } catch (error) {
-      setErrorMsg(error instanceof Error ? error.message : 'Unable to load more posts.');
+      const message = error instanceof Error ? error.message : 'Unable to load more posts.';
+      setErrorMsg(message);
+      pushToast({ variant: 'error', title: 'Load failed', description: message });
     } finally {
       setLoadingMore(false);
     }
   };
 
-  const handleLogout = async () => {
-    await authApi.logout().catch(() => null);
-    router.replace('/login');
-  };
+  const visiblePosts = useMemo(() => {
+    if (filter === 'following' && user) {
+      return posts.filter((post) => post.author.id !== user.id);
+    }
+    return posts;
+  }, [filter, posts, user]);
 
   if (loading || !user) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-[#07080A]">
-        <div className="mx-auto max-w-2xl border-x border-slate-200 bg-white dark:border-[#1D2330] dark:bg-[#0B0D12]">
-          <div className="h-14 border-b border-slate-200 px-5 dark:border-[#1D2330]" />
-          <div className="divide-y divide-slate-200 dark:divide-[#1D2330]">
-            {Array.from({ length: 4 }, (_, idx) => (
-              <div key={idx} className="flex animate-pulse items-start gap-3.5 px-5 py-5">
-                <div className="h-12 w-12 shrink-0 rounded-full bg-slate-200 dark:bg-[#181E2B]" />
-                <div className="flex-1 space-y-2.5">
-                  <div className="h-4 w-40 rounded bg-slate-200 dark:bg-[#181E2B]" />
-                  <div className="h-3.5 w-full rounded bg-slate-200 dark:bg-[#141923]" />
-                  <div className="h-3.5 w-2/3 rounded bg-slate-200 dark:bg-[#141923]" />
-                </div>
-              </div>
-            ))}
-          </div>
+      <AppShell user={null}>
+        <div className="sticky top-0 z-20 border-b border-[var(--border-subtle)] bg-[var(--bg-glass)] px-5 py-3.5 backdrop-blur-md">
+          <div className="skeleton-shimmer h-6 w-28 rounded-lg" />
         </div>
-      </div>
+        <div className="divide-y divide-[var(--border-subtle)]">
+          {Array.from({ length: 4 }, (_, idx) => (
+            <div key={idx} className="flex items-start gap-3.5 px-5 py-5">
+              <div className="skeleton-shimmer h-11 w-11 shrink-0 rounded-full" />
+              <div className="flex-1 space-y-2.5">
+                <div className="skeleton-shimmer h-4 w-44 rounded" />
+                <div className="skeleton-shimmer h-3.5 w-full rounded" />
+                <div className="skeleton-shimmer h-3.5 w-2/3 rounded" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </AppShell>
     );
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-[#07080A] dark:text-[#F3F5F8]">
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/85 backdrop-blur-md dark:border-[#1D2330] dark:bg-[#07080A]/85">
-        <div className="mx-auto flex max-w-2xl items-center justify-between px-4 py-3">
+    <AppShell
+      user={user}
+      onPostCreated={(created) => setPosts((prev) => [created, ...prev])}
+      onSignedOut={() => router.replace('/login')}
+    >
+      {/* Sticky frosted-glass header */}
+      <div className="sticky top-14 z-20 border-b border-[var(--border-subtle)] bg-[var(--bg-glass)] px-5 py-3 backdrop-blur-md lg:top-0">
+        <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <PingLogo size="sm" href="/home" />
-            <span className="text-sm font-semibold text-slate-500 dark:text-[#66728A]">Home</span>
+            <h1 className="font-display text-lg font-bold tracking-tight text-[var(--text-primary)]">
+              Home
+            </h1>
+            <div
+              role="tablist"
+              aria-label="Timeline filter"
+              className="inline-flex rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5"
+            >
+              {(
+                [
+                  { id: 'all', label: 'All Signals' },
+                  { id: 'following', label: 'Following' },
+                ] as const
+              ).map((tab) => {
+                const active = filter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setFilter(tab.id)}
+                    className={`rounded-full px-3 py-1 text-xs font-semibold transition-all ${
+                      active
+                        ? 'bg-[var(--accent)] text-white shadow-xs'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <ThemeToggle />
-            <Link
-              href={`/${user.username}`}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-[#1D2330] dark:bg-[#0E1117] dark:text-[#94A0B8] dark:hover:text-[#F3F5F8]"
-            >
-              <User className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">@{user.username}</span>
-            </Link>
-            <Link
-              href="/settings/profile"
-              aria-label="Profile settings"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition-colors hover:bg-slate-50 dark:border-[#1D2330] dark:bg-[#0E1117] dark:text-[#94A0B8] dark:hover:text-[#F3F5F8]"
-            >
-              <Settings className="h-4 w-4" />
-            </Link>
-            <button
-              type="button"
-              onClick={handleLogout}
-              aria-label="Sign out"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition-colors hover:bg-slate-50 dark:border-[#1D2330] dark:bg-[#0E1117] dark:text-[#94A0B8] dark:hover:text-[#F3F5F8]"
-            >
-              <LogOut className="h-4 w-4" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => void handleRefreshFeed()}
+            disabled={refreshing}
+            aria-label="Refresh timeline"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            <span className="hidden sm:inline">Refresh</span>
+          </button>
         </div>
-      </header>
+      </div>
 
-      <main className="mx-auto min-h-[calc(100vh-61px)] max-w-2xl border-x border-slate-200 bg-white dark:border-[#1D2330] dark:bg-[#0B0D12]">
+      {/* Inline composer */}
+      <div className="border-b border-[var(--border-subtle)]">
         <PostComposer
           user={user}
-          onCreated={(newPost) => {
-            setPosts((prev) => [newPost, ...prev]);
+          onCreated={(created) => {
+            setPosts((prev) => [created, ...prev]);
           }}
         />
+      </div>
 
-        {errorMsg ? (
-          <div className="flex items-center justify-between gap-3 border-b border-rose-500/20 bg-rose-500/10 px-5 py-3 text-xs text-rose-600 dark:text-rose-300">
-            <span className="flex items-center gap-2">
-              <AlertCircle className="h-4 w-4 shrink-0" />
-              {errorMsg}
-            </span>
-            <button
-              type="button"
-              onClick={handleRefreshFeed}
-              className="inline-flex items-center gap-1 font-semibold underline"
-            >
-              <RefreshCw className="h-3 w-3" />
-              Retry
-            </button>
+      {errorMsg ? (
+        <div className="mx-5 my-4 flex items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-500 dark:text-rose-400">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{errorMsg}</span>
           </div>
-        ) : null}
+          <button
+            type="button"
+            onClick={() => void handleRefreshFeed()}
+            className="text-xs font-semibold underline hover:opacity-80"
+          >
+            Retry
+          </button>
+        </div>
+      ) : null}
 
-        {posts.length === 0 ? (
-          <div className="px-6 py-20 text-center">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-slate-200 bg-slate-100 text-slate-400 dark:border-[#1D2330] dark:bg-[#11151E] dark:text-[#66728A]">
-              <MessageSquarePlus className="h-5 w-5" />
-            </div>
-            <h1 className="mt-4 text-base font-semibold">Your timeline is quiet</h1>
-            <p className="mt-1.5 text-sm text-slate-500 dark:text-[#66728A]">
-              Share your first post above or follow people on Ping to see their posts here.
-            </p>
+      {/* Feed stream */}
+      {visiblePosts.length === 0 ? (
+        <div className="px-6 py-20 text-center">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--accent)]">
+            <Sparkles className="h-5 w-5" />
           </div>
-        ) : (
-          <div>
-            {posts.map((post) => (
+          <p className="font-display text-base font-bold text-[var(--text-primary)]">
+            {filter === 'following'
+              ? 'No posts from people you follow yet'
+              : 'Your timeline is quiet'}
+          </p>
+          <p className="mx-auto mt-1.5 max-w-xs text-sm text-[var(--text-secondary)]">
+            {filter === 'following'
+              ? 'Follow a few writers or switch back to All Signals to see your own pings.'
+              : 'Send your first ping above or follow people to fill your stream.'}
+          </p>
+        </div>
+      ) : (
+        <div className="divide-y divide-[var(--border-subtle)]">
+          {visiblePosts.map((post) => (
+            <div key={post.id} className="animate-fade-up">
               <PostCard
-                key={post.id}
                 post={post}
-                onDeleted={(deletedId) => {
-                  setPosts((prev) => prev.filter((item) => item.id !== deletedId));
-                }}
+                onDeleted={(deletedId) =>
+                  setPosts((prev) => prev.filter((item) => item.id !== deletedId))
+                }
               />
-            ))}
+            </div>
+          ))}
+        </div>
+      )}
 
-            {feed?.hasMore ? (
-              <div className="p-4 text-center">
-                <button
-                  type="button"
-                  onClick={handleLoadMore}
-                  disabled={loadingMore}
-                  className="inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white px-5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60 dark:border-[#232A3B] dark:bg-[#0E1117] dark:text-[#94A0B8] dark:hover:text-[#F3F5F8]"
-                >
-                  {loadingMore ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-                  Load more
-                </button>
-              </div>
-            ) : null}
-          </div>
-        )}
-      </main>
-    </div>
+      {feed?.hasMore ? (
+        <div className="border-t border-[var(--border-subtle)] p-5 text-center">
+          <button
+            type="button"
+            onClick={() => void handleLoadMore()}
+            disabled={loadingMore}
+            className="inline-flex items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-5 py-2 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50"
+          >
+            {loadingMore ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            {loadingMore ? 'Loading...' : 'Load more'}
+          </button>
+        </div>
+      ) : null}
+    </AppShell>
   );
 }

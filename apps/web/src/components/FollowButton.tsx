@@ -71,10 +71,10 @@ export function FollowButton({
         onBlur={() => setHovered(false)}
         disabled={pending}
         aria-label={`Unfollow @${username}`}
-        className={`inline-flex min-w-[96px] items-center justify-center gap-1.5 rounded-full border font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${sizeClass} ${
+        className={`inline-flex min-w-[96px] items-center justify-center gap-1.5 rounded-full border font-semibold transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 ${sizeClass} ${
           hovered
-            ? 'border-rose-500/50 bg-rose-500/10 text-rose-600 dark:text-rose-400'
-            : 'border-slate-300 bg-white text-slate-900 dark:border-[#2A3346] dark:bg-[#0E1117] dark:text-[#F3F5F8]'
+            ? 'border-rose-500/50 bg-rose-500/10 text-rose-500'
+            : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
         }`}
       >
         {pending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
@@ -89,7 +89,7 @@ export function FollowButton({
       onClick={handleClick}
       disabled={pending}
       aria-label={`Follow @${username}`}
-      className={`inline-flex min-w-[88px] items-center justify-center gap-1.5 rounded-full bg-[#1D9BF0] font-semibold text-white transition-colors hover:bg-[#1A8CD8] disabled:cursor-not-allowed disabled:opacity-60 ${sizeClass}`}
+      className={`inline-flex min-w-[88px] items-center justify-center gap-1.5 rounded-full bg-[var(--accent)] font-semibold text-white transition-all hover:bg-[var(--accent-hover)] active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 ${sizeClass}`}
     >
       {pending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
       <span>Follow</span>

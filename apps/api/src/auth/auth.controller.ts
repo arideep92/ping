@@ -42,6 +42,7 @@ import {
 } from '@ping/validation';
 import type { Request, Response } from 'express';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { RateLimit, RateLimitGuard } from '../common/rate-limit/rate-limit.guard';
 import { loadAppConfig } from '../config/env';
 import { AuthGuard, extractSessionToken } from './auth.guard';
 import { AuthService, type RequestMeta } from './auth.service';
@@ -55,6 +56,8 @@ export class AuthController {
   constructor(@Inject(AuthService) private readonly authService: AuthService) {}
 
   @Post('register')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ keyPrefix: 'auth:register', limit: 10, windowSeconds: 60 })
   @HttpCode(HttpStatus.CREATED)
   async register(
     @Body(new ZodValidationPipe(registerSchema)) body: RegisterInput,
@@ -99,6 +102,8 @@ export class AuthController {
   }
 
   @Post('login')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ keyPrefix: 'auth:login', limit: 15, windowSeconds: 60 })
   @HttpCode(HttpStatus.OK)
   async login(
     @Body(new ZodValidationPipe(loginSchema)) body: LoginInput,
@@ -156,6 +161,8 @@ export class AuthController {
   }
 
   @Post('password-reset/request')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ keyPrefix: 'auth:pw-reset-req', limit: 5, windowSeconds: 60 })
   @HttpCode(HttpStatus.OK)
   async requestPasswordReset(
     @Body(new ZodValidationPipe(requestPasswordResetSchema)) body: RequestPasswordResetInput,

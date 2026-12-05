@@ -6,7 +6,7 @@ interface PingLogoProps {
 }
 
 export function PingLogo({ size = 'md', href = '/' }: PingLogoProps) {
-  const iconDim = size === 'sm' ? 24 : size === 'lg' ? 36 : 28;
+  const iconDim = size === 'sm' ? 26 : size === 'lg' ? 38 : 30;
   const textClass = size === 'sm' ? 'text-base' : size === 'lg' ? 'text-2xl' : 'text-lg';
 
   const content = (
@@ -19,12 +19,16 @@ export function PingLogo({ size = 'md', href = '/' }: PingLogoProps) {
         aria-hidden="true"
         className="shrink-0"
       >
-        <rect width="32" height="32" rx="9" fill="#111622" stroke="#1F293D" strokeWidth="1.2" />
-        <circle cx="16" cy="16" r="9" stroke="#1D9BF0" strokeOpacity="0.32" strokeWidth="1.5" />
-        <circle cx="16" cy="16" r="4.2" fill="#1D9BF0" />
-        <circle cx="22.5" cy="9.5" r="1.8" fill="#60A5FA" />
+        <rect width="32" height="32" rx="9" fill="#FF4D2D" />
+        <circle cx="15" cy="17" r="7.5" stroke="#0A0A0B" strokeWidth="2.2" strokeOpacity="0.22" />
+        <circle cx="15" cy="17" r="4" fill="#FFFFFF" />
+        <circle cx="22.5" cy="9.5" r="2.2" fill="#FFFFFF" />
       </svg>
-      <span className={`${textClass} font-semibold tracking-tight text-[#F3F5F8]`}>Ping</span>
+      <span
+        className={`${textClass} font-display font-bold tracking-[-0.03em] text-[var(--text-primary)]`}
+      >
+        ping
+      </span>
     </span>
   );
 
@@ -35,7 +39,7 @@ export function PingLogo({ size = 'md', href = '/' }: PingLogoProps) {
   return (
     <Link
       href={href}
-      className="inline-flex items-center rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D9BF0]"
+      className="inline-flex items-center rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
     >
       {content}
     </Link>

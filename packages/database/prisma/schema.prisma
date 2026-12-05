@@ -22,6 +22,14 @@ enum MediaType {
   VIDEO
 }
 
+enum NotificationType {
+  LIKE
+  REPLY
+  REPOST
+  FOLLOW
+  REPLY_TO_REPLY
+}
+
 model User {
   id               String     @id @default(cuid())
   fullName         String
@@ -46,9 +54,16 @@ model User {
   updatedAt        DateTime   @updatedAt
   emailOtps        EmailOtp[]
   sessions         Session[]
-  following        Follow[]   @relation("UserFollowing")
-  followers        Follow[]   @relation("UserFollowers")
+  following        Follow[]     @relation("UserFollowing")
+  followers        Follow[]     @relation("UserFollowers")
   posts            Post[]
+  postLikes        PostLike[]
+  postReplies            PostReply[]
+  postReposts            PostRepost[]
+  bookmarks              Bookmark[]
+  notificationsReceived  Notification[]          @relation("NotificationRecipient")
+  notificationsTriggered Notification[]          @relation("NotificationActor")
+  notificationPreference NotificationPreference?
 
   @@index([phoneNumber])
   @@index([createdAt])
@@ -80,6 +95,13 @@ model Post {
   updatedAt    DateTime    @updatedAt
   deletedAt    DateTime?
   media        PostMedia[]
+  attachments  PostAttachment[]
+  linkPreview  PostLinkPreview?
+  likes         PostLike[]
+  replies       PostReply[]
+  reposts       PostRepost[]
+  bookmarks     Bookmark[]
+  notifications Notification[]
 
   @@index([authorId, deletedAt, createdAt, id])
   @@index([deletedAt, createdAt, id])
@@ -96,6 +118,132 @@ model PostMedia {
   createdAt DateTime  @default(now())
 
   @@index([postId, position])
+}
+
+model PostAttachment {
+  id         String   @id @default(cuid())
+  postId     String?
+  post       Post?    @relation(fields: [postId], references: [id], onDelete: Cascade)
+  uploaderId String?
+  url        String
+  mimeType   String
+  width      Int
+  height     Int
+  altText    String?
+  position   Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  @@index([postId, position])
+  @@index([uploaderId, postId])
+}
+
+model PostLinkPreview {
+  id          String   @id @default(cuid())
+  postId      String   @unique
+  post        Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  url         String
+  title       String
+  description String?
+  imageUrl    String?
+  siteName    String?
+  createdAt   DateTime @default(now())
+}
+
+model PostLike {
+  id        String   @id @default(cuid())
+  userId    String
+  postId    String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, postId])
+  @@index([postId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model PostReply {
+  id            String      @id @default(cuid())
+  authorId      String
+  postId        String
+  parentReplyId String?
+  content       String
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  deletedAt     DateTime?
+
+  author       User        @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  post         Post        @relation(fields: [postId], references: [id], onDelete: Cascade)
+  parentReply   PostReply?     @relation("ReplyThread", fields: [parentReplyId], references: [id], onDelete: SetNull)
+  childReplies  PostReply[]    @relation("ReplyThread")
+  notifications Notification[]
+
+  @@index([postId, deletedAt, createdAt, id])
+  @@index([parentReplyId, deletedAt, createdAt, id])
+  @@index([authorId, deletedAt, createdAt])
+}
+
+model PostRepost {
+  id        String   @id @default(cuid())
+  userId    String
+  postId    String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, postId])
+  @@index([postId, createdAt])
+  @@index([userId, createdAt, id])
+}
+
+model Bookmark {
+  id        String   @id @default(cuid())
+  userId    String
+  postId    String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, postId])
+  @@index([userId, createdAt, id])
+  @@index([postId])
+}
+
+model Notification {
+  id          String           @id @default(cuid())
+  recipientId String
+  actorId     String
+  type        NotificationType
+  postId      String?
+  replyId     String?
+  isRead      Boolean          @default(false)
+  createdAt   DateTime         @default(now())
+  readAt      DateTime?
+
+  recipient User       @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  actor     User       @relation("NotificationActor", fields: [actorId], references: [id], onDelete: Cascade)
+  post      Post?      @relation(fields: [postId], references: [id], onDelete: SetNull)
+  reply     PostReply? @relation(fields: [replyId], references: [id], onDelete: SetNull)
+
+  @@index([recipientId, isRead, createdAt])
+  @@index([recipientId, createdAt, id])
+  @@index([actorId])
+}
+
+model NotificationPreference {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  likes     Boolean  @default(true)
+  replies   Boolean  @default(true)
+  reposts   Boolean  @default(true)
+  follows   Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model EmailOtp {

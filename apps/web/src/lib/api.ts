@@ -1,39 +1,58 @@
-import type {
-  ApiErrorResponse,
-  ApiSuccessResponse,
+import {
+  ApiErrorCode,
+  type ApiErrorResponse,
+  type ApiSuccessResponse,
+  BookmarksListResult,
+  ClearNotificationsResult,
   CreatePostResult,
+  CreateReplyResult,
+  DeleteNotificationResult,
   DeletePostResult,
+  DeleteReplyResult,
   FollowActionResult,
   FollowListResult,
   FollowStatusResult,
   GetPostResult,
+  GetReplyResult,
+  LinkPreviewResult,
   LoginResult,
   LogoutResult,
+  MarkAllNotificationsReadResult,
+  MarkNotificationReadResult,
   MeResult,
+  NotificationPreferencesResult,
+  NotificationsListResult,
+  NotificationUnreadCountResult,
   PasswordResetConfirmResult,
   PasswordResetRequestResult,
+  PostBookmarkResult,
   PostFeedResult,
+  PostLikeResult,
   PostRepliesResult,
+  PostRepostResult,
   PublicProfileResult,
   RegisterResult,
   SendOtpResult,
   UpdateProfileResult,
+  UploadedPostMediaResult,
   UsernameAvailabilityResult,
   VerifyEmailResult,
 } from '@ping/shared';
 import type {
   ConfirmPasswordResetInput,
   CreatePostInput,
+  CreateReplyInput,
   LoginInput,
   RegisterInput,
   RequestPasswordResetInput,
   SendOtpInput,
+  UpdateNotificationPreferencesInput,
   UpdateProfileInput,
   UpdateUserProfileInput,
   VerifyEmailInput,
 } from '@ping/validation';
 
-const API_BASE_URL =
+export const API_BASE_URL =
   process.env['NEXT_PUBLIC_API_URL']?.replace(/\/$/, '') || 'http://localhost:4000';
 
 export class ApiClientError extends Error {
@@ -219,11 +238,81 @@ export const followApi = {
     }),
 };
 
+export function resolveMediaUrl(url: string): string {
+  if (/^https?:\/\//i.test(url)) {
+    return url;
+  }
+  const normalized = url.startsWith('/') ? url : `/${url}`;
+  return `${API_BASE_URL}${normalized}`;
+}
+
 export const postsApi = {
   create: (payload: CreatePostInput) =>
     apiFetch<CreatePostResult>('/posts', {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+
+  uploadMedia: (
+    file: File,
+    onProgress?: (percent: number) => void,
+  ): Promise<UploadedPostMediaResult> =>
+    new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `${API_BASE_URL}/posts/media`, true);
+      xhr.withCredentials = true;
+
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && onProgress) {
+          onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+        }
+      };
+
+      xhr.onload = () => {
+        let parsed: ApiSuccessResponse<UploadedPostMediaResult> | ApiErrorResponse | null = null;
+        try {
+          parsed = JSON.parse(xhr.responseText) as
+            ApiSuccessResponse<UploadedPostMediaResult> | ApiErrorResponse;
+        } catch {
+          parsed = null;
+        }
+
+        if (
+          xhr.status >= 200 &&
+          xhr.status < 300 &&
+          parsed &&
+          'success' in parsed &&
+          parsed.success
+        ) {
+          resolve(parsed.data);
+          return;
+        }
+
+        const errMessage =
+          parsed && 'error' in parsed ? parsed.error.message : 'Unable to upload image.';
+        const errCode =
+          parsed && 'error' in parsed ? parsed.error.code : ApiErrorCode.INTERNAL_ERROR;
+        reject(new ApiClientError(xhr.status || 500, { code: errCode, message: errMessage }));
+      };
+
+      xhr.onerror = () => {
+        reject(
+          new ApiClientError(0, {
+            code: ApiErrorCode.INTERNAL_ERROR,
+            message: 'Network error while uploading image.',
+          }),
+        );
+      };
+
+      const formData = new FormData();
+      formData.append('file', file);
+      xhr.send(formData);
+    }),
+
+  getLinkPreview: (url: string) =>
+    apiFetch<LinkPreviewResult>(`/posts/link-preview?url=${encodeURIComponent(url)}`, {
+      method: 'GET',
+      cache: 'no-store',
     }),
 
   getById: (id: string) =>
@@ -260,4 +349,123 @@ export const postsApi = {
         cache: 'no-store',
       },
     ),
+};
+
+export const interactionsApi = {
+  like: (postId: string) =>
+    apiFetch<PostLikeResult>(`/posts/${encodeURIComponent(postId)}/like`, {
+      method: 'POST',
+    }),
+
+  unlike: (postId: string) =>
+    apiFetch<PostLikeResult>(`/posts/${encodeURIComponent(postId)}/like`, {
+      method: 'DELETE',
+    }),
+
+  getLikeStatus: (postId: string) =>
+    apiFetch<PostLikeResult>(`/posts/${encodeURIComponent(postId)}/like-status`, {
+      method: 'GET',
+      cache: 'no-store',
+    }),
+
+  repost: (postId: string) =>
+    apiFetch<PostRepostResult>(`/posts/${encodeURIComponent(postId)}/repost`, {
+      method: 'POST',
+    }),
+
+  undoRepost: (postId: string) =>
+    apiFetch<PostRepostResult>(`/posts/${encodeURIComponent(postId)}/repost`, {
+      method: 'DELETE',
+    }),
+
+  getRepostStatus: (postId: string) =>
+    apiFetch<PostRepostResult>(`/posts/${encodeURIComponent(postId)}/repost-status`, {
+      method: 'GET',
+      cache: 'no-store',
+    }),
+
+  bookmark: (postId: string) =>
+    apiFetch<PostBookmarkResult>(`/posts/${encodeURIComponent(postId)}/bookmark`, {
+      method: 'POST',
+    }),
+
+  removeBookmark: (postId: string) =>
+    apiFetch<PostBookmarkResult>(`/posts/${encodeURIComponent(postId)}/bookmark`, {
+      method: 'DELETE',
+    }),
+
+  getBookmarks: (cursor?: string | null, limit = 20) =>
+    apiFetch<BookmarksListResult>(`/bookmarks?${buildPaginationQuery(cursor, limit)}`, {
+      method: 'GET',
+      cache: 'no-store',
+    }),
+
+  createReply: (postId: string, payload: CreateReplyInput) =>
+    apiFetch<CreateReplyResult>(`/posts/${encodeURIComponent(postId)}/replies`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  getReply: (replyId: string) =>
+    apiFetch<GetReplyResult>(`/replies/${encodeURIComponent(replyId)}`, {
+      method: 'GET',
+      cache: 'no-store',
+    }),
+
+  replyToReply: (replyId: string, payload: CreateReplyInput) =>
+    apiFetch<CreateReplyResult>(`/replies/${encodeURIComponent(replyId)}/replies`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteReply: (replyId: string) =>
+    apiFetch<DeleteReplyResult>(`/replies/${encodeURIComponent(replyId)}`, {
+      method: 'DELETE',
+    }),
+};
+
+export const notificationsApi = {
+  list: (cursor?: string | null, limit = 20) =>
+    apiFetch<NotificationsListResult>(`/notifications?${buildPaginationQuery(cursor, limit)}`, {
+      method: 'GET',
+      cache: 'no-store',
+    }),
+
+  unreadCount: () =>
+    apiFetch<NotificationUnreadCountResult>('/notifications/unread-count', {
+      method: 'GET',
+      cache: 'no-store',
+    }),
+
+  markRead: (id: string) =>
+    apiFetch<MarkNotificationReadResult>(`/notifications/${encodeURIComponent(id)}/read`, {
+      method: 'PATCH',
+    }),
+
+  markAllRead: () =>
+    apiFetch<MarkAllNotificationsReadResult>('/notifications/read-all', {
+      method: 'PATCH',
+    }),
+
+  deleteOne: (id: string) =>
+    apiFetch<DeleteNotificationResult>(`/notifications/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  clearAll: () =>
+    apiFetch<ClearNotificationsResult>('/notifications', {
+      method: 'DELETE',
+    }),
+
+  getPreferences: () =>
+    apiFetch<NotificationPreferencesResult>('/notifications/preferences', {
+      method: 'GET',
+      cache: 'no-store',
+    }),
+
+  updatePreferences: (payload: UpdateNotificationPreferencesInput) =>
+    apiFetch<NotificationPreferencesResult>('/notifications/preferences', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
 };

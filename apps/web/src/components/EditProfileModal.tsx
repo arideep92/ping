@@ -6,13 +6,13 @@ import { useEffect } from 'react';
 import { EditProfileForm } from './EditProfileForm';
 
 interface EditProfileModalProps {
-  open: boolean;
+  open?: boolean;
   user: AuthUserDto;
   onClose: () => void;
   onSaved: (updated: AuthUserDto) => void;
 }
 
-export function EditProfileModal({ open, user, onClose, onSaved }: EditProfileModalProps) {
+export function EditProfileModal({ open = true, user, onClose, onSaved }: EditProfileModalProps) {
   useEffect(() => {
     if (!open) return;
     const handleKey = (e: KeyboardEvent) => {
@@ -34,11 +34,11 @@ export function EditProfileModal({ open, user, onClose, onSaved }: EditProfileMo
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="animate-fade-up max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-[#1D2330] dark:bg-[#0E1117]">
-        <div className="mb-5 flex items-center justify-between border-b border-slate-200 pb-4 dark:border-[#1D2330]">
+      <div className="animate-fade-up max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-6 shadow-2xl">
+        <div className="mb-5 flex items-center justify-between border-b border-[var(--border-subtle)] pb-4">
           <h2
             id="edit-profile-modal-title"
-            className="text-lg font-semibold text-slate-900 dark:text-[#F3F5F8]"
+            className="font-display text-lg font-bold text-[var(--text-primary)]"
           >
             Edit profile
           </h2>
@@ -46,7 +46,7 @@ export function EditProfileModal({ open, user, onClose, onSaved }: EditProfileMo
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-[#94A0B8] dark:hover:bg-[#161B24] dark:hover:text-[#F3F5F8]"
+            className="rounded-lg p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
           >
             <X className="h-4 w-4" />
           </button>

@@ -7,13 +7,15 @@
     "dev": "node scripts/dev.mjs",
     "start": "node dist/main.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && node --test dist/**/*.test.js"
+    "test": "npm run build && node --test \"dist/**/*.test.js\""
   },
   "dependencies": {
     "@nestjs/common": "^12.6.3",
     "@nestjs/config": "^12.1.1",
     "@nestjs/core": "^12.6.3",
     "@nestjs/platform-express": "^12.6.3",
+    "@nestjs/platform-socket.io": "^12.6.3",
+    "@nestjs/websockets": "^12.6.3",
     "@ping/database": "*",
     "@ping/shared": "*",
     "@ping/validation": "*",
@@ -22,14 +24,14 @@
     "helmet": "^8.3.0",
     "reflect-metadata": "^0.2.2",
     "resend": "^6.42.0",
-    "rxjs": "^7.8.2"
+    "rxjs": "^7.8.2",
+    "socket.io": "^4.8.4"
   },
   "devDependencies": {
     "@nestjs/testing": "^12.6.3",
     "@types/cookie-parser": "^1.4.8",
     "@types/express": "^5.0.1",
     "@types/supertest": "^6.0.3",
-    "supertest": "^7.1.0",
-    "tsx": "^4.21.0"
+    "supertest": "^7.1.0"
   }
 }

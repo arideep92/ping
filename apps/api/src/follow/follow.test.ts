@@ -300,6 +300,24 @@ class FollowPrismaMock {
     },
   };
 
+  notificationPreference = {
+    findUnique: async (): Promise<null> => null,
+  };
+
+  notification = {
+    create: async (): Promise<Record<string, unknown>> => ({
+      id: randomUUID(),
+      type: 'FOLLOW',
+      isRead: false,
+      createdAt: new Date(),
+      readAt: null,
+      actor: { id: 'a', fullName: 'A', username: 'a', avatarUrl: null },
+      post: null,
+      reply: null,
+    }),
+    count: async (): Promise<number> => 0,
+  };
+
   async $transaction<T>(fn: (tx: this) => Promise<T>): Promise<T> {
     return fn(this);
   }

@@ -1,13 +1,15 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Optional } from '@nestjs/common';
 import {
+  AUTH_CONSTANTS,
   ApiErrorCode,
   type CreatePostResult,
   type DeletePostResult,
   type GetPostResult,
+  type LinkPreviewMetadata,
   type PostDto,
   type PostFeedResult,
   type PostMediaType,
-  type PostRepliesResult,
+  type RepostAttributionDto,
 } from '@ping/shared';
 import {
   usernameSchema,
@@ -16,8 +18,9 @@ import {
 } from '@ping/validation';
 import { AppException } from '../common/errors/app-exception';
 import { PrismaService } from '../prisma/prisma.service';
+import { LinkPreviewService } from './link-preview.service';
 
-const POST_SELECT = {
+export const POST_SELECT = {
   id: true,
   authorId: true,
   content: true,
@@ -45,9 +48,33 @@ const POST_SELECT = {
       createdAt: true,
     },
   },
+  attachments: {
+    orderBy: { position: 'asc' as const },
+    select: {
+      id: true,
+      url: true,
+      mimeType: true,
+      width: true,
+      height: true,
+      altText: true,
+      position: true,
+      createdAt: true,
+    },
+  },
+  linkPreview: {
+    select: {
+      id: true,
+      url: true,
+      title: true,
+      description: true,
+      imageUrl: true,
+      siteName: true,
+      createdAt: true,
+    },
+  },
 } as const;
 
-type SelectedPost = {
+export type SelectedPost = {
   id: string;
   authorId: string;
   content: string;
@@ -70,44 +97,180 @@ type SelectedPost = {
     position: number;
     createdAt: Date;
   }>;
+  attachments: Array<{
+    id: string;
+    url: string;
+    mimeType: string;
+    width: number;
+    height: number;
+    altText: string | null;
+    position: number;
+    createdAt: Date;
+  }>;
+  linkPreview: {
+    id: string;
+    url: string;
+    title: string;
+    description: string | null;
+    imageUrl: string | null;
+    siteName: string | null;
+    createdAt: Date;
+  } | null;
 };
 
 @Injectable()
 export class PostsService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Optional()
+    @Inject(LinkPreviewService)
+    private readonly linkPreviewService?: LinkPreviewService,
+  ) {}
 
-  private toPostDto(post: SelectedPost, viewerUserId?: string): PostDto {
-    return {
-      id: post.id,
-      authorId: post.authorId,
-      content: post.content,
-      author: {
-        id: post.author.id,
-        fullName: post.author.fullName,
-        username: post.author.username,
-        avatarUrl: post.author.avatarUrl,
-      },
-      media: post.media.map((item) => ({
-        id: item.id,
-        mediaUrl: item.mediaUrl,
-        mediaType: item.mediaType,
-        altText: item.altText,
-        position: item.position,
-        createdAt: item.createdAt.toISOString(),
-      })),
-      likesCount: post.likesCount,
-      repliesCount: post.repliesCount,
-      repostsCount: post.repostsCount,
-      isOwner: viewerUserId !== undefined && viewerUserId === post.authorId,
-      createdAt: post.createdAt.toISOString(),
-      updatedAt: post.updatedAt.toISOString(),
-    };
+  async hydratePosts(
+    posts: SelectedPost[],
+    viewerUserId?: string,
+    repostMap?: Map<string, RepostAttributionDto>,
+  ): Promise<PostDto[]> {
+    if (posts.length === 0) {
+      return [];
+    }
+
+    let likedSet = new Set<string>();
+    let repostedSet = new Set<string>();
+    let bookmarkedSet = new Set<string>();
+
+    if (viewerUserId) {
+      const postIds = posts.map((p) => p.id);
+      const [likes, reposts, bookmarks] = await Promise.all([
+        this.prisma.postLike.findMany({
+          where: { userId: viewerUserId, postId: { in: postIds } },
+          select: { postId: true },
+        }),
+        this.prisma.postRepost.findMany({
+          where: { userId: viewerUserId, postId: { in: postIds } },
+          select: { postId: true },
+        }),
+        this.prisma.bookmark.findMany({
+          where: { userId: viewerUserId, postId: { in: postIds } },
+          select: { postId: true },
+        }),
+      ]);
+
+      likedSet = new Set(likes.map((l) => l.postId));
+      repostedSet = new Set(reposts.map((r) => r.postId));
+      bookmarkedSet = new Set(bookmarks.map((b) => b.postId));
+    }
+
+    return posts.map((post) => {
+      const repostedBy = repostMap?.get(post.id);
+      return {
+        id: post.id,
+        authorId: post.authorId,
+        content: post.content,
+        author: {
+          id: post.author.id,
+          fullName: post.author.fullName,
+          username: post.author.username,
+          avatarUrl: post.author.avatarUrl,
+        },
+        media: post.media.map((item) => ({
+          id: item.id,
+          mediaUrl: item.mediaUrl,
+          mediaType: item.mediaType,
+          altText: item.altText,
+          position: item.position,
+          createdAt: item.createdAt.toISOString(),
+        })),
+        attachments: post.attachments.map((att) => ({
+          id: att.id,
+          url: att.url,
+          mimeType: att.mimeType,
+          width: att.width,
+          height: att.height,
+          altText: att.altText,
+          position: att.position,
+          createdAt: att.createdAt.toISOString(),
+        })),
+        linkPreview: post.linkPreview
+          ? {
+              id: post.linkPreview.id,
+              url: post.linkPreview.url,
+              title: post.linkPreview.title,
+              description: post.linkPreview.description,
+              imageUrl: post.linkPreview.imageUrl,
+              siteName: post.linkPreview.siteName,
+              createdAt: post.linkPreview.createdAt.toISOString(),
+            }
+          : null,
+        likesCount: post.likesCount,
+        repliesCount: post.repliesCount,
+        repostsCount: post.repostsCount,
+        isLiked: likedSet.has(post.id),
+        isReposted: repostedSet.has(post.id),
+        isBookmarked: bookmarkedSet.has(post.id),
+        ...(repostedBy ? { repostedBy } : {}),
+        isOwner: viewerUserId !== undefined && viewerUserId === post.authorId,
+        createdAt: post.createdAt.toISOString(),
+        updatedAt: post.updatedAt.toISOString(),
+      };
+    });
   }
 
   async createPost(authorId: string, input: CreatePostInput): Promise<CreatePostResult> {
     const mediaItems = input.media ?? [];
 
+    const attachmentMap = new Map<string, string | null>();
+    for (const att of input.attachments ?? []) {
+      if (!attachmentMap.has(att.id)) {
+        attachmentMap.set(att.id, att.altText?.trim() || null);
+      }
+    }
+    for (const id of input.attachmentIds ?? []) {
+      if (!attachmentMap.has(id)) {
+        attachmentMap.set(id, null);
+      }
+    }
+
+    const attachmentEntries = Array.from(attachmentMap.entries()).map(([id, altText]) => ({
+      id,
+      altText,
+    }));
+
+    if (attachmentEntries.length > AUTH_CONSTANTS.POST_MAX_MEDIA) {
+      throw new AppException({
+        code: ApiErrorCode.VALIDATION_ERROR,
+        statusCode: HttpStatus.BAD_REQUEST,
+        message: `A post can have at most ${AUTH_CONSTANTS.POST_MAX_MEDIA} attachments`,
+      });
+    }
+
+    let resolvedPreview: LinkPreviewMetadata | null = null;
+    if (input.linkPreviewUrl && this.linkPreviewService) {
+      resolvedPreview = await this.linkPreviewService.unfurl(input.linkPreviewUrl);
+    }
+
     const created = await this.prisma.$transaction(async (tx) => {
+      if (attachmentEntries.length > 0) {
+        const ids = attachmentEntries.map((entry) => entry.id);
+        const existingAttachments = await tx.postAttachment.findMany({
+          where: {
+            id: { in: ids },
+            uploaderId: authorId,
+            postId: null,
+          },
+          select: { id: true },
+        });
+
+        if (existingAttachments.length !== ids.length) {
+          throw new AppException({
+            code: ApiErrorCode.VALIDATION_ERROR,
+            statusCode: HttpStatus.BAD_REQUEST,
+            message: 'One or more attachments are invalid or already attached to another post',
+          });
+        }
+      }
+
       const post = await tx.post.create({
         data: {
           authorId,
@@ -124,21 +287,48 @@ export class PostsService {
                 },
               }
             : {}),
+          ...(resolvedPreview
+            ? {
+                linkPreview: {
+                  create: {
+                    url: resolvedPreview.url,
+                    title: resolvedPreview.title,
+                    description: resolvedPreview.description,
+                    imageUrl: resolvedPreview.imageUrl,
+                    siteName: resolvedPreview.siteName,
+                  },
+                },
+              }
+            : {}),
         },
-        select: POST_SELECT,
+        select: { id: true },
       });
+
+      for (let idx = 0; idx < attachmentEntries.length; idx += 1) {
+        const entry = attachmentEntries[idx]!;
+        await tx.postAttachment.update({
+          where: { id: entry.id },
+          data: {
+            postId: post.id,
+            position: idx,
+            altText: entry.altText,
+          },
+        });
+      }
 
       await tx.user.update({
         where: { id: authorId },
         data: { postsCount: { increment: 1 } },
       });
 
-      return post;
+      return tx.post.findUniqueOrThrow({
+        where: { id: post.id },
+        select: POST_SELECT,
+      });
     });
 
-    return {
-      post: this.toPostDto(created as SelectedPost, authorId),
-    };
+    const [hydrated] = await this.hydratePosts([created as SelectedPost], authorId);
+    return { post: hydrated! };
   }
 
   async getPostById(postId: string, viewerUserId?: string): Promise<GetPostResult> {
@@ -159,9 +349,8 @@ export class PostsService {
       });
     }
 
-    return {
-      post: this.toPostDto(post as SelectedPost, viewerUserId),
-    };
+    const [hydrated] = await this.hydratePosts([post as SelectedPost], viewerUserId);
+    return { post: hydrated! };
   }
 
   async deletePost(userId: string, postId: string): Promise<DeletePostResult> {
@@ -237,7 +426,7 @@ export class PostsService {
         username: parsed.data,
         isEmailVerified: true,
       },
-      select: { id: true },
+      select: { id: true, fullName: true, username: true },
     });
 
     if (!user) {
@@ -250,8 +439,9 @@ export class PostsService {
 
     const rows = await this.prisma.post.findMany({
       where: {
-        authorId: user.id,
         deletedAt: null,
+        author: { isEmailVerified: true },
+        OR: [{ authorId: user.id }, { reposts: { some: { userId: user.id } } }],
       },
       take: query.limit + 1,
       ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
@@ -260,11 +450,24 @@ export class PostsService {
     });
 
     const hasMore = rows.length > query.limit;
-    const pageRows = hasMore ? rows.slice(0, query.limit) : rows;
+    const pageRows = (hasMore ? rows.slice(0, query.limit) : rows) as SelectedPost[];
     const nextCursor = hasMore ? (pageRows[pageRows.length - 1]?.id ?? null) : null;
 
+    const repostMap = new Map<string, RepostAttributionDto>();
+    for (const row of pageRows) {
+      if (row.authorId !== user.id) {
+        repostMap.set(row.id, {
+          id: user.id,
+          fullName: user.fullName,
+          username: user.username,
+        });
+      }
+    }
+
+    const items = await this.hydratePosts(pageRows, viewerUserId, repostMap);
+
     return {
-      items: pageRows.map((row) => this.toPostDto(row as SelectedPost, viewerUserId)),
+      items,
       nextCursor,
       hasMore,
     };
@@ -280,53 +483,47 @@ export class PostsService {
 
     const rows = await this.prisma.post.findMany({
       where: {
-        authorId: { in: authorIds },
         deletedAt: null,
         author: { isEmailVerified: true },
+        OR: [{ authorId: { in: authorIds } }, { reposts: { some: { userId: { in: authorIds } } } }],
       },
       take: query.limit + 1,
       ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: POST_SELECT,
+      select: {
+        ...POST_SELECT,
+        reposts: {
+          where: { userId: { in: authorIds } },
+          orderBy: { createdAt: 'desc' as const },
+          take: 1,
+          select: {
+            user: {
+              select: { id: true, fullName: true, username: true },
+            },
+          },
+        },
+      },
     });
 
     const hasMore = rows.length > query.limit;
     const pageRows = hasMore ? rows.slice(0, query.limit) : rows;
     const nextCursor = hasMore ? (pageRows[pageRows.length - 1]?.id ?? null) : null;
 
-    return {
-      items: pageRows.map((row) => this.toPostDto(row as SelectedPost, userId)),
-      nextCursor,
-      hasMore,
-    };
-  }
-
-  async getPostReplies(
-    postId: string,
-    _query: PostPaginationQueryInput,
-  ): Promise<PostRepliesResult> {
-    const exists = await this.prisma.post.findFirst({
-      where: {
-        id: postId,
-        deletedAt: null,
-        author: { isEmailVerified: true },
-      },
-      select: { id: true },
-    });
-
-    if (!exists) {
-      throw new AppException({
-        code: ApiErrorCode.NOT_FOUND,
-        statusCode: HttpStatus.NOT_FOUND,
-        message: 'Post not found',
-      });
+    const authorSet = new Set(authorIds);
+    const repostMap = new Map<string, RepostAttributionDto>();
+    for (const row of pageRows) {
+      const repostEntry = (row as { reposts?: Array<{ user: RepostAttributionDto }> }).reposts?.[0];
+      if (!authorSet.has(row.authorId) && repostEntry) {
+        repostMap.set(row.id, repostEntry.user);
+      }
     }
 
-    // Prepared structure for the upcoming replies milestone
+    const items = await this.hydratePosts(pageRows as unknown as SelectedPost[], userId, repostMap);
+
     return {
-      items: [],
-      nextCursor: null,
-      hasMore: false,
+      items,
+      nextCursor,
+      hasMore,
     };
   }
 }

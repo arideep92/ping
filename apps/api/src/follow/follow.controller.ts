@@ -19,11 +19,12 @@ import type {
 } from '@ping/shared';
 import { followPaginationQuerySchema, type FollowPaginationQueryInput } from '@ping/validation';
 import type { Request } from 'express';
-import { AuthGuard, extractSessionToken } from '../auth/auth.guard';
+import { AuthGuard, resolveOptionalUserId } from '../auth/auth.guard';
 import { AuthService } from '../auth/auth.service';
 import type { AuthenticatedContext } from '../auth/auth.types';
 import { CurrentAuth } from '../auth/current-auth.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { RateLimit, RateLimitGuard } from '../common/rate-limit/rate-limit.guard';
 import { FollowService } from './follow.service';
 
 @Controller('users')
@@ -54,7 +55,8 @@ export class FollowController {
   }
 
   @Post(':username/follow')
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, RateLimitGuard)
+  @RateLimit({ keyPrefix: 'follow:toggle', limit: 60, windowSeconds: 60 })
   @HttpCode(HttpStatus.OK)
   async followUser(
     @CurrentAuth() auth: AuthenticatedContext,
@@ -80,7 +82,7 @@ export class FollowController {
     @Param('username') username: string,
     @Req() req: Request,
   ): Promise<ApiSuccessResponse<FollowStatusResult>> {
-    const viewerUserId = await this.resolveOptionalUserId(req);
+    const viewerUserId = await resolveOptionalUserId(this.authService, req);
     const data = await this.followService.getFollowStatus(username, viewerUserId);
     return { success: true, data };
   }
@@ -91,7 +93,7 @@ export class FollowController {
     @Query(new ZodValidationPipe(followPaginationQuerySchema)) query: FollowPaginationQueryInput,
     @Req() req: Request,
   ): Promise<ApiSuccessResponse<FollowListResult>> {
-    const viewerUserId = await this.resolveOptionalUserId(req);
+    const viewerUserId = await resolveOptionalUserId(this.authService, req);
     const data = await this.followService.getFollowers(username, query, viewerUserId);
     return { success: true, data };
   }
@@ -102,17 +104,8 @@ export class FollowController {
     @Query(new ZodValidationPipe(followPaginationQuerySchema)) query: FollowPaginationQueryInput,
     @Req() req: Request,
   ): Promise<ApiSuccessResponse<FollowListResult>> {
-    const viewerUserId = await this.resolveOptionalUserId(req);
+    const viewerUserId = await resolveOptionalUserId(this.authService, req);
     const data = await this.followService.getFollowing(username, query, viewerUserId);
     return { success: true, data };
-  }
-
-  private async resolveOptionalUserId(req: Request): Promise<string | undefined> {
-    const token = extractSessionToken(req);
-    if (!token) {
-      return undefined;
-    }
-    const auth = await this.authService.validateSession(token);
-    return auth?.user.id;
   }
 }

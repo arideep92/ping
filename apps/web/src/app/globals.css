@@ -2,6 +2,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
+  --font-display: 'Space Grotesk', 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
   --font-sans:
     'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
     sans-serif;
@@ -9,29 +10,37 @@
 }
 
 :root {
-  --bg-canvas: #f8fafc;
+  --bg-canvas: #f7f5f0;
   --bg-surface: #ffffff;
-  --bg-input: #f1f5f9;
-  --border-subtle: #e2e8f0;
-  --border-focus: #1d9bf0;
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-muted: #64748b;
-  --accent: #1d9bf0;
-  --accent-hover: #1a8cd8;
+  --bg-elevated: #efece4;
+  --bg-glass: rgba(247, 245, 240, 0.84);
+  --bg-input: #f2efe8;
+  --border-subtle: #e4e0d6;
+  --border-strong: #cfc9bc;
+  --text-primary: #141413;
+  --text-secondary: #57554f;
+  --text-muted: #85827a;
+  --accent: #ff4d2d;
+  --accent-hover: #e83e20;
+  --accent-soft: rgba(255, 77, 45, 0.11);
+  --accent-ring: rgba(255, 77, 45, 0.3);
 }
 
 html.dark {
-  --bg-canvas: #07080a;
-  --bg-surface: #0e1117;
-  --bg-input: #090b0f;
-  --border-subtle: #1d2330;
-  --border-focus: #1d9bf0;
-  --text-primary: #f3f5f8;
-  --text-secondary: #94a0b8;
-  --text-muted: #66728a;
-  --accent: #1d9bf0;
-  --accent-hover: #1a8cd8;
+  --bg-canvas: #0a0a0b;
+  --bg-surface: #111114;
+  --bg-elevated: #18181d;
+  --bg-glass: rgba(17, 17, 20, 0.82);
+  --bg-input: #0e0e11;
+  --border-subtle: #23232a;
+  --border-strong: #32323c;
+  --text-primary: #f5f4f0;
+  --text-secondary: #a6a49e;
+  --text-muted: #6e6c67;
+  --accent: #ff4d2d;
+  --accent-hover: #ff6347;
+  --accent-soft: rgba(255, 77, 45, 0.14);
+  --accent-ring: rgba(255, 77, 45, 0.35);
 }
 
 * {
@@ -47,14 +56,14 @@ body {
 }
 
 ::selection {
-  background-color: rgba(29, 155, 240, 0.28);
-  color: #ffffff;
+  background-color: rgba(255, 77, 45, 0.25);
+  color: var(--text-primary);
 }
 
 @keyframes fadeUp {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -62,6 +71,42 @@ body {
   }
 }
 
+@keyframes heartPop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.32);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
 .animate-fade-up {
-  animation: fadeUp 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: fadeUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-heart-pop {
+  animation: heartPop 0.32s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--bg-elevated) 25%,
+    var(--border-subtle) 50%,
+    var(--bg-elevated) 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite linear;
 }

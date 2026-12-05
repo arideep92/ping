@@ -67,6 +67,7 @@ export class AuthService {
       coverImageUrl: user.coverImageUrl,
       followersCount: user.followersCount,
       followingCount: user.followingCount,
+      postsCount: user.postsCount,
       profileCompleted: user.profileCompleted,
       createdAt: user.createdAt.toISOString(),
       updatedAt: user.updatedAt.toISOString(),

@@ -10,6 +10,7 @@ export enum ApiErrorCode {
   OTP_MAX_ATTEMPTS = 'OTP_MAX_ATTEMPTS',
   OTP_RATE_LIMITED = 'OTP_RATE_LIMITED',
   OTP_COOLDOWN = 'OTP_COOLDOWN',
+  RATE_LIMITED = 'RATE_LIMITED',
   UNAUTHORIZED = 'UNAUTHORIZED',
   FORBIDDEN = 'FORBIDDEN',
   NOT_FOUND = 'NOT_FOUND',
@@ -59,6 +60,7 @@ export interface AuthUserDto {
   coverImageUrl: string | null;
   followersCount: number;
   followingCount: number;
+  postsCount?: number;
   profileCompleted: boolean;
   createdAt: string;
   updatedAt: string;
@@ -136,11 +138,58 @@ export interface PostMediaDto {
   createdAt: string;
 }
 
+export interface PostAttachmentDto {
+  id: string;
+  url: string;
+  mimeType: string;
+  width: number;
+  height: number;
+  altText: string | null;
+  position: number;
+  createdAt: string;
+}
+
+export interface UploadedPostMediaResult {
+  id: string;
+  url: string;
+  width: number;
+  height: number;
+  mimeType: string;
+}
+
+export interface PostLinkPreviewDto {
+  id: string;
+  url: string;
+  title: string;
+  description: string | null;
+  imageUrl: string | null;
+  siteName: string | null;
+  createdAt: string;
+}
+
+export interface LinkPreviewMetadata {
+  url: string;
+  title: string;
+  description: string | null;
+  imageUrl: string | null;
+  siteName: string | null;
+}
+
+export interface LinkPreviewResult {
+  preview: LinkPreviewMetadata;
+}
+
 export interface PostAuthorDto {
   id: string;
   fullName: string;
   username: string;
   avatarUrl: string | null;
+}
+
+export interface RepostAttributionDto {
+  id: string;
+  fullName: string;
+  username: string;
 }
 
 export interface PostDto {
@@ -149,9 +198,15 @@ export interface PostDto {
   content: string;
   author: PostAuthorDto;
   media: PostMediaDto[];
+  attachments: PostAttachmentDto[];
+  linkPreview: PostLinkPreviewDto | null;
   likesCount: number;
   repliesCount: number;
   repostsCount: number;
+  isLiked: boolean;
+  isReposted: boolean;
+  isBookmarked: boolean;
+  repostedBy?: RepostAttributionDto;
   isOwner: boolean;
   createdAt: string;
   updatedAt: string;
@@ -176,10 +231,144 @@ export interface PostFeedResult {
   hasMore: boolean;
 }
 
+export interface PostReplyDto {
+  id: string;
+  postId: string;
+  parentReplyId: string | null;
+  authorId: string;
+  content: string;
+  author: PostAuthorDto;
+  isOwner: boolean;
+  repliesCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface PostRepliesResult {
+  items: PostReplyDto[];
+  nextCursor: string | null;
+  hasMore: boolean;
+}
+
+export interface CreateReplyResult {
+  reply: PostReplyDto;
+  postRepliesCount: number;
+}
+
+export interface GetReplyResult {
+  reply: PostReplyDto;
+}
+
+export interface DeleteReplyResult {
+  deleted: boolean;
+  id: string;
+  postId: string;
+  postRepliesCount: number;
+}
+
+export interface PostLikeResult {
+  liked: boolean;
+  postId: string;
+  likesCount: number;
+}
+
+export interface PostRepostResult {
+  reposted: boolean;
+  postId: string;
+  repostsCount: number;
+}
+
+export interface PostBookmarkResult {
+  bookmarked: boolean;
+  postId: string;
+}
+
+export interface BookmarksListResult {
   items: PostDto[];
   nextCursor: string | null;
   hasMore: boolean;
+}
+
+export type NotificationEventType =
+  'POST_LIKED' | 'POST_REPLIED' | 'POST_REPOSTED' | 'REPLY_REPLIED' | 'USER_FOLLOWED';
+
+export interface NotificationEventPayload {
+  type: NotificationEventType;
+  actorId: string;
+  recipientId: string;
+  postId?: string;
+  replyId?: string;
+  createdAt: string;
+}
+
+export type NotificationType = 'LIKE' | 'REPLY' | 'REPOST' | 'FOLLOW' | 'REPLY_TO_REPLY';
+
+export interface NotificationActorDto {
+  id: string;
+  fullName: string;
+  username: string;
+  avatarUrl: string | null;
+}
+
+export interface NotificationSnippetDto {
+  id: string;
+  content: string;
+  deleted: boolean;
+}
+
+export interface NotificationDto {
+  id: string;
+  type: NotificationType;
+  isRead: boolean;
+  createdAt: string;
+  readAt: string | null;
+  actor: NotificationActorDto;
+  post: NotificationSnippetDto | null;
+  reply: NotificationSnippetDto | null;
+}
+
+export interface NotificationsListResult {
+  items: NotificationDto[];
+  nextCursor: string | null;
+  hasMore: boolean;
+}
+
+export interface NotificationUnreadCountResult {
+  unreadCount: number;
+}
+
+export interface MarkNotificationReadResult {
+  id: string;
+  isRead: boolean;
+  readAt: string | null;
+  unreadCount: number;
+}
+
+export interface MarkAllNotificationsReadResult {
+  updatedCount: number;
+  unreadCount: number;
+}
+
+export interface DeleteNotificationResult {
+  deleted: boolean;
+  id: string;
+  unreadCount: number;
+}
+
+export interface ClearNotificationsResult {
+  deletedCount: number;
+  unreadCount: number;
+}
+
+export interface NotificationPreferencesDto {
+  likes: boolean;
+  replies: boolean;
+  reposts: boolean;
+  follows: boolean;
+}
+
+export interface NotificationPreferencesResult {
+  preferences: NotificationPreferencesDto;
 }
 
 export interface UsernameAvailabilityResult {

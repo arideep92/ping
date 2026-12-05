@@ -1,17 +1,27 @@
 import { Test } from '@nestjs/testing';
-import type { Follow, Post, PostMedia, Session, User } from '@ping/database';
+import type {
+  Follow,
+  Post,
+  PostAttachment,
+  PostLinkPreview,
+  PostMedia,
+  Session,
+  User,
+} from '@ping/database';
 import { ApiErrorCode } from '@ping/shared';
 import cookieParser from 'cookie-parser';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test, { after, before, beforeEach } from 'node:test';
 import 'reflect-metadata';
+import sharp from 'sharp';
 import request from 'supertest';
 import { AppModule } from '../app.module';
 import { CryptoService } from '../auth/crypto.service';
 import { AllExceptionsFilter } from '../common/filters/all-exceptions.filter';
 import { EmailService } from '../email/email.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { assertSafeExternalUrl, isPrivateOrUnsafeIp } from './link-preview.service';
 
 class PostsPrismaMock {
   users: User[] = [];
@@ -19,6 +29,8 @@ class PostsPrismaMock {
   follows: Follow[] = [];
   posts: Post[] = [];
   media: PostMedia[] = [];
+  attachments: PostAttachment[] = [];
+  linkPreviews: PostLinkPreview[] = [];
   private seq = 0;
 
   reset(): void {
@@ -27,6 +39,8 @@ class PostsPrismaMock {
     this.follows = [];
     this.posts = [];
     this.media = [];
+    this.attachments = [];
+    this.linkPreviews = [];
     this.seq = 0;
   }
 
@@ -90,6 +104,11 @@ class PostsPrismaMock {
     const media = this.media
       .filter((m) => m.postId === post.id)
       .sort((a, b) => a.position - b.position);
+    const attachments = this.attachments
+      .filter((a) => a.postId === post.id)
+      .sort((a, b) => a.position - b.position);
+    const linkPreview = this.linkPreviews.find((lp) => lp.postId === post.id) ?? null;
+
     return {
       id: post.id,
       authorId: post.authorId,
@@ -113,6 +132,27 @@ class PostsPrismaMock {
         position: m.position,
         createdAt: m.createdAt,
       })),
+      attachments: attachments.map((a) => ({
+        id: a.id,
+        url: a.url,
+        mimeType: a.mimeType,
+        width: a.width,
+        height: a.height,
+        altText: a.altText,
+        position: a.position,
+        createdAt: a.createdAt,
+      })),
+      linkPreview: linkPreview
+        ? {
+            id: linkPreview.id,
+            url: linkPreview.url,
+            title: linkPreview.title,
+            description: linkPreview.description,
+            imageUrl: linkPreview.imageUrl,
+            siteName: linkPreview.siteName,
+            createdAt: linkPreview.createdAt,
+          }
+        : null,
     };
   }
 
@@ -220,6 +260,13 @@ class PostsPrismaMock {
 
       return this.formatSelectedPost(post);
     },
+    findUniqueOrThrow: async (args: {
+      where: { id: string };
+    }): Promise<Record<string, unknown>> => {
+      const found = this.posts.find((p) => p.id === args.where.id);
+      if (!found) throw new Error('Post not found');
+      return this.formatSelectedPost(found);
+    },
     findFirst: async (args: {
       where: {
         id?: string;
@@ -248,6 +295,7 @@ class PostsPrismaMock {
       where: {
         authorId?: string | { in: string[] };
         deletedAt?: null;
+        OR?: Array<{ authorId?: string | { in: string[] } }>;
       };
       take?: number;
       cursor?: { id: string };
@@ -261,6 +309,14 @@ class PostsPrismaMock {
           matchAuthor = p.authorId === args.where.authorId;
         } else if (args.where.authorId && 'in' in args.where.authorId) {
           matchAuthor = args.where.authorId.in.includes(p.authorId);
+        } else if (args.where.OR) {
+          matchAuthor = args.where.OR.some((branch) => {
+            if (typeof branch.authorId === 'string') return p.authorId === branch.authorId;
+            if (branch.authorId && 'in' in branch.authorId) {
+              return branch.authorId.in.includes(p.authorId);
+            }
+            return false;
+          });
         }
         return matchDeleted && matchAuthor;
       });
@@ -320,6 +376,73 @@ class PostsPrismaMock {
       this.sessions[idx] = updated;
       return { ...updated };
     },
+  };
+
+  postAttachment = {
+    create: async (args: {
+      data: {
+        uploaderId?: string | null;
+        url: string;
+        mimeType: string;
+        width: number;
+        height: number;
+        position?: number;
+      };
+    }): Promise<PostAttachment> => {
+      const att: PostAttachment = {
+        id: randomUUID(),
+        postId: null,
+        uploaderId: args.data.uploaderId ?? null,
+        url: args.data.url,
+        mimeType: args.data.mimeType,
+        width: args.data.width,
+        height: args.data.height,
+        altText: null,
+        position: args.data.position ?? 0,
+        createdAt: new Date(),
+      };
+      this.attachments.push(att);
+      return { ...att };
+    },
+    findMany: async (args: {
+      where: { id?: { in: string[] }; uploaderId?: string; postId?: string | null };
+    }): Promise<Array<{ id: string }>> => {
+      return this.attachments
+        .filter((a) => {
+          const matchId = !args.where.id?.in || args.where.id.in.includes(a.id);
+          const matchUploader =
+            args.where.uploaderId === undefined || a.uploaderId === args.where.uploaderId;
+          const matchPost = args.where.postId === undefined || a.postId === args.where.postId;
+          return matchId && matchUploader && matchPost;
+        })
+        .map((a) => ({ id: a.id }));
+    },
+    update: async (args: {
+      where: { id: string };
+      data: { postId?: string | null; position?: number; altText?: string | null };
+    }): Promise<PostAttachment> => {
+      const idx = this.attachments.findIndex((a) => a.id === args.where.id);
+      if (idx === -1) throw new Error('Attachment not found');
+      const updated: PostAttachment = { ...this.attachments[idx]!, ...args.data };
+      this.attachments[idx] = updated;
+      return { ...updated };
+    },
+  };
+
+  postLike = {
+    findMany: async (): Promise<Array<{ postId: string }>> => [],
+  };
+
+  postRepost = {
+    findMany: async (): Promise<Array<{ postId: string }>> => [],
+  };
+
+  bookmark = {
+    findMany: async (): Promise<Array<{ postId: string }>> => [],
+  };
+
+  postReply = {
+    findMany: async (): Promise<Array<{ parentReplyId: string | null }>> => [],
   };
 
   async $transaction<T>(fn: (tx: this) => Promise<T>): Promise<T> {
@@ -548,5 +671,123 @@ function runPostsTests(): void {
 
     const adaProfilePosts = await request(server).get('/users/ada_lovelace/posts').expect(200);
     assert.equal(adaProfilePosts.body.data.items.length, 0);
+  });
+
+  void test('Image upload validates MIME/magic bytes, enforces 4-attachment cap, and serializes attachments', async () => {
+    const server = app.getHttpServer();
+    const ada = prismaMock.seedUser({ username: 'ada_media' });
+    const adaToken = 'ada-media-token';
+    prismaMock.seedSession(ada.id, crypto.hashSessionToken(adaToken));
+
+    // Reject invalid text payload disguised as PNG
+    await request(server)
+      .post('/posts/media')
+      .set('Authorization', `Bearer ${adaToken}`)
+      .attach('file', Buffer.from('not-a-real-image'), {
+        filename: 'fake.png',
+        contentType: 'image/png',
+      })
+      .expect(400);
+
+    // Upload valid PNG generated with sharp
+    const pngBuffer = await sharp({
+      create: { width: 12, height: 10, channels: 3, background: { r: 255, g: 77, b: 45 } },
+    })
+      .png()
+      .toBuffer();
+
+    const uploadIds: string[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      const res = await request(server)
+        .post('/posts/media')
+        .set('Authorization', `Bearer ${adaToken}`)
+        .attach('file', pngBuffer, {
+          filename: `img-${i}.png`,
+          contentType: 'image/png',
+        })
+        .expect(201);
+
+      assert.equal(res.body.data.mimeType, 'image/png');
+      assert.equal(res.body.data.width, 12);
+      assert.equal(res.body.data.height, 10);
+      assert.ok(res.body.data.url.startsWith('/uploads/posts/'));
+      uploadIds.push(res.body.data.id);
+    }
+
+    // Reject > 4 attachments on post creation
+    await request(server)
+      .post('/posts')
+      .set('Authorization', `Bearer ${adaToken}`)
+      .send({
+        content: 'Too many images',
+        attachmentIds: uploadIds,
+      })
+      .expect(400);
+
+    // Create post with 2 attachments + alt text
+    const createdRes = await request(server)
+      .post('/posts')
+      .set('Authorization', `Bearer ${adaToken}`)
+      .send({
+        content: 'Signal & Paper gallery',
+        attachments: [
+          { id: uploadIds[0], altText: 'Vermilion square one' },
+          { id: uploadIds[1], altText: 'Vermilion square two' },
+        ],
+      })
+      .expect(201);
+
+    assert.equal(createdRes.body.data.post.attachments.length, 2);
+    assert.equal(createdRes.body.data.post.attachments[0].altText, 'Vermilion square one');
+    assert.equal(createdRes.body.data.post.attachments[1].position, 1);
+
+    // Verify attachments appear in GET /posts/:id and GET /feed
+    const fetched = await request(server)
+      .get(`/posts/${createdRes.body.data.post.id}`)
+      .set('Authorization', `Bearer ${adaToken}`)
+      .expect(200);
+    assert.equal(fetched.body.data.post.attachments.length, 2);
+
+    const feed = await request(server)
+      .get('/feed')
+      .set('Authorization', `Bearer ${adaToken}`)
+      .expect(200);
+    assert.equal(feed.body.data.items[0].attachments.length, 2);
+  });
+
+  void test('SSRF protection blocks private, loopback, and metadata IPs on link previews', async () => {
+    const server = app.getHttpServer();
+    assert.equal(isPrivateOrUnsafeIp('127.0.0.1'), true);
+    assert.equal(isPrivateOrUnsafeIp('10.0.0.5'), true);
+    assert.equal(isPrivateOrUnsafeIp('172.16.5.4'), true);
+    assert.equal(isPrivateOrUnsafeIp('192.168.1.1'), true);
+    assert.equal(isPrivateOrUnsafeIp('169.254.169.254'), true);
+    assert.equal(isPrivateOrUnsafeIp('::1'), true);
+    assert.equal(isPrivateOrUnsafeIp('93.184.216.34'), false);
+
+    await assert.rejects(() =>
+      assertSafeExternalUrl('https://internal.example.com', async () => [
+        { address: '127.0.0.1', family: 4 },
+      ]),
+    );
+    await assert.rejects(() =>
+      assertSafeExternalUrl('https://metadata.example.com', async () => [
+        { address: '169.254.169.254', family: 4 },
+      ]),
+    );
+
+    const ada = prismaMock.seedUser({ username: 'ada_ssrf' });
+    const adaToken = 'ada-ssrf-token';
+    prismaMock.seedSession(ada.id, crypto.hashSessionToken(adaToken));
+
+    await request(server)
+      .get('/posts/link-preview?url=http://127.0.0.1/admin')
+      .set('Authorization', `Bearer ${adaToken}`)
+      .expect(400);
+
+    await request(server)
+      .get('/posts/link-preview?url=http://169.254.169.254/latest/meta-data/')
+      .set('Authorization', `Bearer ${adaToken}`)
+      .expect(400);
   });
 }

@@ -78,16 +78,16 @@ export function OtpCodeInput({
           inputMode="numeric"
           autoComplete={index === 0 ? 'one-time-code' : 'off'}
           maxLength={6}
-          disabled={disabled}
           value={digit}
+          disabled={disabled}
           aria-label={`Digit ${index + 1}`}
           onChange={(e) => handleChange(index, e.target.value)}
           onKeyDown={(e) => handleKeyDown(index, e)}
           onPaste={handlePaste}
-          className={`h-13 w-full rounded-xl border bg-[#090B0F] text-center font-mono text-xl font-semibold text-[#F3F5F8] transition-all focus:outline-none disabled:opacity-50 ${
+          className={`h-12 w-full rounded-xl border bg-[var(--bg-input)] text-center font-mono text-lg font-semibold text-[var(--text-primary)] transition-colors focus:outline-none disabled:opacity-50 ${
             hasError
               ? 'border-rose-500/70 focus:border-rose-400 focus:ring-2 focus:ring-rose-500/20'
-              : 'border-[#232A3B] hover:border-[#323C54] focus:border-[#1D9BF0] focus:ring-2 focus:ring-[#1D9BF0]/25'
+              : 'border-[var(--border-subtle)] hover:border-[var(--border-strong)] focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-ring)]'
           }`}
         />
       ))}

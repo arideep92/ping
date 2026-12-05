@@ -38,16 +38,16 @@ export function ProfileAvatar({
     size === 'sm'
       ? 'h-9 w-9 text-xs'
       : size === 'md'
-        ? 'h-14 w-14 text-base'
+        ? 'h-11 w-11 text-sm'
         : size === 'xl'
-          ? 'h-28 w-28 text-2xl sm:h-32 sm:w-32 sm:text-3xl'
-          : 'h-20 w-20 text-xl';
+          ? 'h-24 w-24 text-2xl sm:h-28 sm:w-28 sm:text-3xl'
+          : 'h-16 w-16 text-lg';
 
   const showImage = Boolean(avatarUrl && !imageError);
 
   return (
     <div
-      className={`relative shrink-0 overflow-hidden rounded-full border-4 border-slate-50 bg-slate-200 dark:border-[#07080A] dark:bg-[#141923] ${sizeClass} ${className}`}
+      className={`relative shrink-0 overflow-hidden rounded-full border-2 border-[var(--bg-surface)] bg-[var(--bg-elevated)] ring-1 ring-[var(--border-subtle)] ${sizeClass} ${className}`}
     >
       {showImage ? (
         // eslint-disable-next-line @next/next/no-img-element
@@ -58,7 +58,7 @@ export function ProfileAvatar({
           className="h-full w-full object-cover"
         />
       ) : (
-        <div className="flex h-full w-full items-center justify-center bg-[#1D9BF0]/12 font-semibold tracking-tight text-[#1D9BF0] select-none">
+        <div className="flex h-full w-full items-center justify-center bg-[var(--accent-soft)] font-display font-bold tracking-tight text-[var(--accent)] select-none">
           {getInitials(fullName, username)}
         </div>
       )}

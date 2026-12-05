@@ -1,39 +1,90 @@
 'use client';
 
 import type { AuthUserDto, PostDto, PostFeedResult, PublicUserProfileDto } from '@ping/shared';
-import {
-  ArrowLeft,
-  Calendar,
-  FileText,
-  Home,
-  Loader2,
-  LogOut,
-  Pencil,
-  Settings,
-  UserX,
-} from 'lucide-react';
+import { ArrowLeft, Calendar, FileText, Loader2, Pencil, Settings, UserX } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { AppShell } from '@/components/AppShell';
 import { EditProfileModal } from '@/components/EditProfileModal';
 import { FollowButton } from '@/components/FollowButton';
-import { PingLogo } from '@/components/PingLogo';
 import { PostCard } from '@/components/PostCard';
 import { ProfileAvatar } from '@/components/ProfileAvatar';
-import { ThemeToggle } from '@/components/ThemeToggle';
-import { ApiClientError, authApi, postsApi, usersApi } from '@/lib/api';
+import { useToast } from '@/components/ToastProvider';
+import { ApiClientError, postsApi, usersApi } from '@/lib/api';
+import { formatJoinedDate } from '@/lib/date';
 
 type TabKey = 'posts' | 'replies' | 'media';
 
-function formatJoinedDate(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+function hashUsername(username: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < username.length; i += 1) {
+    hash ^= username.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+function DeterministicCover({ username }: { username: string }) {
+  const { angle, shiftX, shiftY, ringSize } = useMemo(() => {
+    const h = hashUsername(username || 'ping');
+    return {
+      angle: 110 + (h % 60),
+      shiftX: 15 + ((h >> 4) % 70),
+      shiftY: 20 + ((h >> 8) % 60),
+      ringSize: 160 + ((h >> 12) % 120),
+    };
+  }, [username]);
+
+  return (
+    <div
+      className="relative h-full w-full overflow-hidden"
+      style={{
+        background: `linear-gradient(${angle}deg, var(--bg-surface) 0%, var(--bg-elevated) 55%, var(--accent-soft) 100%)`,
+      }}
+    >
+      <svg
+        className="h-full w-full opacity-35"
+        viewBox="0 0 640 200"
+        preserveAspectRatio="xMidYMid slice"
+        aria-hidden="true"
+      >
+        <defs>
+          <pattern id={`grid-${username}`} width="32" height="32" patternUnits="userSpaceOnUse">
+            <path
+              d="M 32 0 L 0 0 0 32"
+              fill="none"
+              stroke="var(--border-strong)"
+              strokeWidth="0.75"
+            />
+          </pattern>
+        </defs>
+        <rect width="640" height="200" fill={`url(#grid-${username})`} />
+        <circle
+          cx={`${shiftX}%`}
+          cy={`${shiftY}%`}
+          r={ringSize / 2}
+          fill="none"
+          stroke="var(--accent)"
+          strokeOpacity="0.45"
+          strokeWidth="1.5"
+        />
+        <circle
+          cx={`${shiftX}%`}
+          cy={`${shiftY}%`}
+          r={ringSize / 3}
+          fill="var(--accent)"
+          fillOpacity="0.08"
+        />
+      </svg>
+    </div>
+  );
 }
 
 export default function PublicProfilePage() {
   const params = useParams<{ username: string }>();
   const router = useRouter();
+  const { pushToast } = useToast();
   const rawUsername = decodeURIComponent(params.username ?? '').replace(/^@/, '');
 
   const [profile, setProfile] = useState<PublicUserProfileDto | null>(null);
@@ -107,15 +158,10 @@ export default function PublicProfilePage() {
     );
     setCoverError(false);
     setEditOpen(false);
+    pushToast({ variant: 'success', title: 'Profile updated' });
     if (updated.username !== rawUsername.toLowerCase()) {
       router.replace(`/${updated.username}`);
     }
-  };
-
-  const handleLogout = async () => {
-    await authApi.logout().catch(() => null);
-    setViewer(null);
-    setIsOwner(false);
   };
 
   const handleLoadMorePosts = async () => {
@@ -124,7 +170,11 @@ export default function PublicProfilePage() {
     try {
       const next = await postsApi.getUserPosts(rawUsername, postsFeed.nextCursor);
       setPostsFeed(next);
-      setPosts((prev) => [...prev, ...next.items]);
+      setPosts((prev) => {
+        const seen = new Set(prev.map((item) => item.id));
+        const uniqueNext = next.items.filter((item) => !seen.has(item.id));
+        return [...prev, ...uniqueNext];
+      });
     } finally {
       setLoadingMorePosts(false);
     }
@@ -138,321 +188,307 @@ export default function PublicProfilePage() {
         : posts;
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-[#07080A] dark:text-[#F3F5F8]">
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/85 backdrop-blur-md dark:border-[#1D2330] dark:bg-[#07080A]/85">
-        <div className="mx-auto flex max-w-2xl items-center justify-between px-4 py-3">
-          <div className="flex items-center gap-3">
-            <Link
-              href="/"
-              aria-label="Back to home"
-              className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-[#94A0B8] dark:hover:bg-[#12161F] dark:hover:text-[#F3F5F8]"
-            >
-              <ArrowLeft className="h-4 w-4" />
-            </Link>
-            {profile ? (
-              <div>
-                <p className="text-sm font-semibold leading-tight">{profile.fullName}</p>
-                <p className="text-xs text-slate-500 dark:text-[#66728A]">
-                  {profile.postsCount} {profile.postsCount === 1 ? 'post' : 'posts'}
-                </p>
-              </div>
-            ) : (
-              <PingLogo size="sm" href="/" />
-            )}
-          </div>
+    <AppShell
+      user={viewer}
+      onPostCreated={(created) => {
+        if (isOwner) {
+          setPosts((prev) => [created, ...prev]);
+          setProfile((prev) => (prev ? { ...prev, postsCount: prev.postsCount + 1 } : prev));
+        }
+      }}
+      onSignedOut={() => {
+        setViewer(null);
+        setIsOwner(false);
+      }}
+    >
+      {/* Sticky header */}
+      <div className="sticky top-14 z-20 flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-glass)] px-5 py-3 backdrop-blur-md lg:top-0">
+        <div className="flex items-center gap-3">
+          <Link
+            href={viewer ? '/home' : '/'}
+            aria-label="Back"
+            className="rounded-lg p-1.5 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </Link>
+          {profile ? (
+            <div>
+              <p className="font-display text-sm font-bold leading-tight text-[var(--text-primary)]">
+                {profile.fullName}
+              </p>
+              <p className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                {profile.postsCount} {profile.postsCount === 1 ? 'ping' : 'pings'}
+              </p>
+            </div>
+          ) : (
+            <p className="font-display text-sm font-bold text-[var(--text-primary)]">Profile</p>
+          )}
+        </div>
 
-          <div className="flex items-center gap-2">
-            <ThemeToggle />
-            {viewer ? (
-              <>
-                <Link
-                  href="/home"
-                  aria-label="Home timeline"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-[#1D2330] dark:bg-[#0E1117] dark:text-[#94A0B8] dark:hover:border-[#343F57] dark:hover:text-[#F3F5F8]"
-                >
-                  <Home className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Home</span>
-                </Link>
-                <Link
-                  href="/settings/profile"
-                  aria-label="Profile settings"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-[#1D2330] dark:bg-[#0E1117] dark:text-[#94A0B8] dark:hover:border-[#343F57] dark:hover:text-[#F3F5F8]"
-                >
-                  <Settings className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Settings</span>
-                </Link>
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  aria-label="Sign out"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-[#1D2330] dark:bg-[#0E1117] dark:text-[#94A0B8] dark:hover:border-[#343F57] dark:hover:text-[#F3F5F8]"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                </button>
-              </>
-            ) : (
-              <Link
-                href="/login"
-                className="rounded-xl bg-[#1D9BF0] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1A8CD8]"
-              >
-                Sign in
-              </Link>
-            )}
+        {isOwner ? (
+          <Link
+            href="/settings/profile"
+            aria-label="Profile settings"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+          >
+            <Settings className="h-3.5 w-3.5" />
+            <span>Settings</span>
+          </Link>
+        ) : null}
+      </div>
+
+      {loading ? (
+        <div>
+          <div className="skeleton-shimmer h-44 w-full" />
+          <div className="px-5 pb-6">
+            <div className="-mt-12 mb-4 flex items-end justify-between">
+              <div className="skeleton-shimmer h-24 w-24 rounded-full border-4 border-[var(--bg-canvas)]" />
+              <div className="skeleton-shimmer h-9 w-28 rounded-full" />
+            </div>
+            <div className="skeleton-shimmer h-6 w-48 rounded" />
+            <div className="skeleton-shimmer mt-2 h-4 w-32 rounded" />
+            <div className="skeleton-shimmer mt-4 h-4 w-full rounded" />
+            <div className="skeleton-shimmer mt-2 h-4 w-2/3 rounded" />
           </div>
         </div>
-      </header>
+      ) : notFound ? (
+        <div className="px-6 py-24 text-center">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)]">
+            <UserX className="h-5 w-5" />
+          </div>
+          <h1 className="font-display text-xl font-bold text-[var(--text-primary)]">
+            Account not found
+          </h1>
+          <p className="mt-1.5 text-sm text-[var(--text-secondary)]">
+            No user with <span className="font-mono">@{rawUsername}</span> exists on Ping.
+          </p>
+          <Link
+            href={viewer ? '/home' : '/'}
+            className="mt-6 inline-flex items-center rounded-full bg-[var(--accent)] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[var(--accent-hover)]"
+          >
+            Return home
+          </Link>
+        </div>
+      ) : errorMsg || !profile ? (
+        <div className="px-6 py-24 text-center">
+          <p className="text-sm text-rose-500">{errorMsg ?? 'Unable to load profile.'}</p>
+        </div>
+      ) : (
+        <>
+          {/* Banner */}
+          <div className="relative h-44 w-full overflow-hidden border-b border-[var(--border-subtle)]">
+            {profile.coverImageUrl && !coverError ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={profile.coverImageUrl}
+                alt={`${profile.fullName}'s cover banner`}
+                onError={() => setCoverError(true)}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <DeterministicCover username={profile.username} />
+            )}
+          </div>
 
-      <main className="mx-auto min-h-[calc(100vh-57px)] max-w-2xl border-x border-slate-200 bg-white dark:border-[#1D2330] dark:bg-[#0B0D12]">
-        {loading ? (
-          <div className="animate-pulse">
-            <div className="h-44 w-full bg-slate-200 dark:bg-[#141923]" />
-            <div className="px-5 pb-6">
-              <div className="-mt-14 h-28 w-28 rounded-full border-4 border-white bg-slate-300 dark:border-[#0B0D12] dark:bg-[#1C2331]" />
-              <div className="mt-4 h-6 w-44 rounded bg-slate-200 dark:bg-[#181E2B]" />
-              <div className="mt-2 h-4 w-28 rounded bg-slate-200 dark:bg-[#141923]" />
-              <div className="mt-4 h-4 w-3/4 rounded bg-slate-200 dark:bg-[#141923]" />
-              <div className="mt-5 flex gap-5">
-                <div className="h-4 w-24 rounded bg-slate-200 dark:bg-[#141923]" />
-                <div className="h-4 w-24 rounded bg-slate-200 dark:bg-[#141923]" />
+          {/* Identity block */}
+          <div className="px-5 pb-5">
+            <div className="-mt-12 mb-4 flex flex-wrap items-end justify-between gap-3">
+              <div className="rounded-full ring-4 ring-[var(--bg-canvas)]">
+                <ProfileAvatar
+                  avatarUrl={profile.avatarUrl}
+                  fullName={profile.fullName}
+                  username={profile.username}
+                  size="xl"
+                />
+              </div>
+
+              <div className="flex items-center gap-2 pt-2">
+                {isOwner ? (
+                  <button
+                    type="button"
+                    onClick={() => setEditOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 py-2 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    Edit profile
+                  </button>
+                ) : (
+                  <FollowButton
+                    username={profile.username}
+                    initialFollowing={isFollowing}
+                    onUpdated={(next) => {
+                      setIsFollowing(next.following);
+                      setFollowError(null);
+                      setProfile((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              followersCount: next.followersCount,
+                              followingCount: next.followingCount,
+                            }
+                          : prev,
+                      );
+                    }}
+                    onError={(msg) => setFollowError(msg)}
+                  />
+                )}
               </div>
             </div>
-          </div>
-        ) : notFound ? (
-          <div className="px-6 py-20 text-center">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-slate-200 bg-slate-100 text-slate-500 dark:border-[#1D2330] dark:bg-[#11151E] dark:text-[#94A0B8]">
-              <UserX className="h-5 w-5" />
+
+            {followError ? (
+              <p className="mb-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-500">
+                {followError}
+              </p>
+            ) : null}
+
+            <h1 className="font-display text-xl font-bold tracking-tight text-[var(--text-primary)]">
+              {profile.fullName}
+            </h1>
+            <p className="font-mono text-xs text-[var(--text-muted)]">@{profile.username}</p>
+
+            {profile.bio ? (
+              <p className="mt-3 whitespace-pre-wrap text-[15px] leading-relaxed text-[var(--text-primary)]">
+                {profile.bio}
+              </p>
+            ) : isOwner ? (
+              <p className="mt-3 text-sm italic text-[var(--text-muted)]">
+                Add a short bio so people know what you write about.
+              </p>
+            ) : null}
+
+            <div className="mt-3.5 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-[var(--text-secondary)]">
+              <span className="inline-flex items-center gap-1.5">
+                <Calendar className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                Joined {formatJoinedDate(profile.createdAt)}
+              </span>
             </div>
-            <h1 className="mt-4 text-xl font-semibold">This account doesn&apos;t exist</h1>
-            <p className="mt-1.5 text-sm text-slate-500 dark:text-[#94A0B8]">
-              No profile was found for <span className="font-mono">@{rawUsername}</span>.
-            </p>
-            <div className="mt-6 flex justify-center gap-3">
+
+            {/* Stats row */}
+            <div className="mt-4 flex flex-wrap items-center gap-5 border-t border-[var(--border-subtle)] pt-4 text-sm">
+              <div className="flex items-baseline gap-1.5">
+                <span className="font-mono font-semibold tabular-nums text-[var(--text-primary)]">
+                  {profile.postsCount}
+                </span>
+                <span className="text-xs text-[var(--text-secondary)]">Pings</span>
+              </div>
               <Link
-                href="/"
-                className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium hover:bg-slate-50 dark:border-[#232A3B] dark:hover:bg-[#12161F]"
+                href={`/${profile.username}/following`}
+                className="flex items-baseline gap-1.5 transition-colors hover:text-[var(--accent)]"
               >
-                Go home
+                <span className="font-mono font-semibold tabular-nums text-[var(--text-primary)]">
+                  {profile.followingCount}
+                </span>
+                <span className="text-xs text-[var(--text-secondary)]">Following</span>
+              </Link>
+              <Link
+                href={`/${profile.username}/followers`}
+                className="flex items-baseline gap-1.5 transition-colors hover:text-[var(--accent)]"
+              >
+                <span className="font-mono font-semibold tabular-nums text-[var(--text-primary)]">
+                  {profile.followersCount}
+                </span>
+                <span className="text-xs text-[var(--text-secondary)]">Followers</span>
               </Link>
             </div>
           </div>
-        ) : errorMsg || !profile ? (
-          <div className="px-6 py-16 text-center text-sm text-rose-500 dark:text-rose-400">
-            {errorMsg ?? 'Unable to load profile.'}
+
+          {/* Sliding-underline tabs */}
+          <div
+            role="tablist"
+            aria-label="Profile sections"
+            className="grid grid-cols-3 border-y border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+          >
+            {(
+              [
+                { key: 'posts', label: 'Pings' },
+                { key: 'replies', label: 'Replies' },
+                { key: 'media', label: 'Media' },
+              ] as const
+            ).map((tab) => {
+              const active = activeTab === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setActiveTab(tab.key)}
+                  className={`relative py-3 text-xs font-semibold tracking-wide transition-colors ${
+                    active
+                      ? 'text-[var(--text-primary)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {tab.label}
+                  {active ? (
+                    <span className="absolute inset-x-6 bottom-0 h-0.5 rounded-full bg-[var(--accent)]" />
+                  ) : null}
+                </button>
+              );
+            })}
           </div>
-        ) : (
-          <div className="animate-fade-up">
-            {/* Cover Image */}
-            <div className="relative h-40 w-full overflow-hidden bg-slate-200 sm:h-48 dark:bg-[#121722]">
-              {profile.coverImageUrl && !coverError ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={profile.coverImageUrl}
-                  alt={`${profile.fullName}'s cover`}
-                  onError={() => setCoverError(true)}
-                  className="h-full w-full object-cover"
+
+          {/* Tab content */}
+          {displayedPosts.length === 0 ? (
+            <div className="px-6 py-16 text-center">
+              <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)]">
+                <FileText className="h-5 w-5" />
+              </div>
+              <p className="font-display text-sm font-bold text-[var(--text-primary)]">
+                {activeTab === 'posts'
+                  ? 'No pings yet'
+                  : activeTab === 'media'
+                    ? 'No media pings yet'
+                    : 'No replies yet'}
+              </p>
+              <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                {activeTab === 'posts'
+                  ? 'Published pings will appear right here.'
+                  : activeTab === 'media'
+                    ? 'Pings with attached media will appear here.'
+                    : 'Replies from this account will appear here.'}
+              </p>
+            </div>
+          ) : (
+            <div className="divide-y divide-[var(--border-subtle)]">
+              {displayedPosts.map((post) => (
+                <PostCard
+                  key={post.id}
+                  post={post}
+                  onDeleted={(deletedId) => {
+                    setPosts((prev) => prev.filter((item) => item.id !== deletedId));
+                    setProfile((prev) =>
+                      prev ? { ...prev, postsCount: Math.max(0, prev.postsCount - 1) } : prev,
+                    );
+                  }}
                 />
-              ) : (
-                <div className="h-full w-full bg-slate-200/80 dark:bg-[#121722]" />
-              )}
+              ))}
             </div>
+          )}
 
-            {/* Avatar & Actions */}
-            <div className="px-5 pb-5">
-              <div className="flex items-end justify-between">
-                <div className="-mt-14 sm:-mt-16">
-                  <ProfileAvatar
-                    fullName={profile.fullName}
-                    username={profile.username}
-                    avatarUrl={profile.avatarUrl}
-                    size="xl"
-                    className="border-white dark:border-[#0B0D12]"
-                  />
-                </div>
-
-                {isOwner ? (
-                  <div className="pt-3 flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setEditOpen(true)}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-900 transition-colors hover:bg-slate-100 dark:border-[#2A3346] dark:bg-[#0E1117] dark:text-[#F3F5F8] dark:hover:bg-[#161B26]"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                      Edit profile
-                    </button>
-                  </div>
-                ) : (
-                  <div className="pt-3 flex items-center gap-2">
-                    <FollowButton
-                      username={profile.username}
-                      initialFollowing={isFollowing}
-                      isSelf={false}
-                      onUpdated={(res) => {
-                        setFollowError(null);
-                        setIsFollowing(res.following);
-                        setProfile((prev) =>
-                          prev ? { ...prev, followersCount: res.followersCount } : prev,
-                        );
-                      }}
-                      onError={(msg) => setFollowError(msg)}
-                    />
-                  </div>
-                )}
-              </div>
-
-              {followError ? (
-                <p role="alert" className="mt-2.5 text-xs text-rose-500 dark:text-rose-400">
-                  {followError}
-                </p>
-              ) : null}
-
-              {/* Identity & Bio */}
-              <div className="mt-3.5">
-                <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-[#F3F5F8]">
-                  {profile.fullName}
-                </h1>
-                <p className="font-mono text-sm text-slate-500 dark:text-[#66728A]">
-                  @{profile.username}
-                </p>
-
-                {profile.bio ? (
-                  <p className="mt-3 whitespace-pre-line text-[15px] leading-relaxed text-slate-800 dark:text-[#DCE2EE]">
-                    {profile.bio}
-                  </p>
-                ) : isOwner ? (
-                  <p className="mt-3 text-sm italic text-slate-400 dark:text-[#66728A]">
-                    Add a bio to tell people about yourself.
-                  </p>
-                ) : null}
-
-                <div className="mt-3.5 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-500 dark:text-[#66728A]">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Calendar className="h-3.5 w-3.5" />
-                    Joined {formatJoinedDate(profile.createdAt)}
-                  </span>
-                </div>
-
-                <div className="mt-3.5 flex items-center gap-5 text-sm">
-                  <Link
-                    href={`/${profile.username}/following`}
-                    className="transition-colors hover:underline"
-                  >
-                    <strong className="font-semibold text-slate-900 dark:text-[#F3F5F8]">
-                      {profile.followingCount}
-                    </strong>{' '}
-                    <span className="text-slate-500 dark:text-[#66728A]">Following</span>
-                  </Link>
-                  <Link
-                    href={`/${profile.username}/followers`}
-                    className="transition-colors hover:underline"
-                  >
-                    <strong className="font-semibold text-slate-900 dark:text-[#F3F5F8]">
-                      {profile.followersCount}
-                    </strong>{' '}
-                    <span className="text-slate-500 dark:text-[#66728A]">Followers</span>
-                  </Link>
-                </div>
-              </div>
+          {activeTab === 'posts' && postsFeed?.hasMore ? (
+            <div className="border-t border-[var(--border-subtle)] p-5 text-center">
+              <button
+                type="button"
+                onClick={() => void handleLoadMorePosts()}
+                disabled={loadingMorePosts}
+                className="inline-flex items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-5 py-2 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50"
+              >
+                {loadingMorePosts ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                {loadingMorePosts ? 'Loading...' : 'Load more'}
+              </button>
             </div>
+          ) : null}
 
-            {/* Posts Tabs */}
-            <div className="grid grid-cols-3 border-y border-slate-200 dark:border-[#1D2330]">
-              {(
-                [
-                  { id: 'posts', label: 'Posts' },
-                  { id: 'replies', label: 'Replies' },
-                  { id: 'media', label: 'Media' },
-                ] as const
-              ).map((tab) => {
-                const active = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setActiveTab(tab.id)}
-                    className={`relative py-3.5 text-center text-sm font-medium transition-colors ${
-                      active
-                        ? 'text-slate-900 dark:text-[#F3F5F8]'
-                        : 'text-slate-500 hover:bg-slate-50 dark:text-[#66728A] dark:hover:bg-[#11151E]'
-                    }`}
-                  >
-                    {tab.label}
-                    {active ? (
-                      <span className="absolute inset-x-1/4 bottom-0 h-0.5 rounded-full bg-[#1D9BF0]" />
-                    ) : null}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Posts List / Empty State */}
-            {displayedPosts.length === 0 ? (
-              <div className="px-6 py-16 text-center">
-                <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-slate-200 bg-slate-100 text-slate-400 dark:border-[#1D2330] dark:bg-[#11151E] dark:text-[#66728A]">
-                  <FileText className="h-5 w-5" />
-                </div>
-                <h2 className="mt-4 text-base font-semibold text-slate-900 dark:text-[#F3F5F8]">
-                  {activeTab === 'posts'
-                    ? 'No posts yet'
-                    : activeTab === 'replies'
-                      ? 'No replies yet'
-                      : 'No media yet'}
-                </h2>
-                <p className="mt-1 text-sm text-slate-500 dark:text-[#66728A]">
-                  {isOwner
-                    ? 'When you publish posts on Ping, they will appear here.'
-                    : `@${profile.username} hasn't shared anything here yet.`}
-                </p>
-                {isOwner && activeTab === 'posts' ? (
-                  <Link
-                    href="/home"
-                    className="mt-5 inline-flex items-center rounded-full bg-[#1D9BF0] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1A8CD8]"
-                  >
-                    Write your first post
-                  </Link>
-                ) : null}
-              </div>
-            ) : (
-              <div>
-                {displayedPosts.map((post) => (
-                  <PostCard
-                    key={post.id}
-                    post={post}
-                    onDeleted={(deletedId) => {
-                      setPosts((prev) => prev.filter((item) => item.id !== deletedId));
-                      setProfile((prev) =>
-                        prev ? { ...prev, postsCount: Math.max(0, prev.postsCount - 1) } : prev,
-                      );
-                    }}
-                  />
-                ))}
-
-                {activeTab === 'posts' && postsFeed?.hasMore ? (
-                  <div className="p-4 text-center">
-                    <button
-                      type="button"
-                      onClick={handleLoadMorePosts}
-                      disabled={loadingMorePosts}
-                      className="inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white px-5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60 dark:border-[#232A3B] dark:bg-[#0E1117] dark:text-[#94A0B8] dark:hover:text-[#F3F5F8]"
-                    >
-                      {loadingMorePosts ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-                      Load more
-                    </button>
-                  </div>
-                ) : null}
-              </div>
-            )}
-          </div>
-        )}
-      </main>
-
-      {viewer && isOwner ? (
-        <EditProfileModal
-          open={editOpen}
-          user={viewer}
-          onClose={() => setEditOpen(false)}
-          onSaved={handleSaved}
-        />
-      ) : null}
-    </div>
+          {editOpen && viewer ? (
+            <EditProfileModal
+              user={viewer}
+              onClose={() => setEditOpen(false)}
+              onSaved={handleSaved}
+            />
+          ) : null}
+        </>
+      )}
+    </AppShell>
   );
 }
