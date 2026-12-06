@@ -87,12 +87,15 @@ export class RateLimitGuard implements CanActivate, OnModuleDestroy {
     const windowMs = options.windowSeconds * 1000;
 
     if (this.redisClient) {
+      let redisResult: { count: number; ttlMs: number } | null = null;
       try {
-        const { count, ttlMs } = await this.redisClient.incrementWindow(bucketKey, windowMs);
-        return this.applyDecision(response, options.limit, count, ttlMs);
+        redisResult = await this.redisClient.incrementWindow(bucketKey, windowMs);
       } catch (error) {
         const msg = error instanceof Error ? error.message : 'Unknown Redis error';
         this.logger.warn(`Redis rate limit failed (${msg}); falling back to in-memory limiter`);
+      }
+      if (redisResult) {
+        return this.applyDecision(response, options.limit, redisResult.count, redisResult.ttlMs);
       }
     }
 

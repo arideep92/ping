@@ -775,6 +775,7 @@ function runNotificationsTests(): void {
     const alice = prismaMock.seedUser({ username: 'alice_dedup' });
     const bob = prismaMock.seedUser({ username: 'bob_dedup' });
     const post = prismaMock.seedPost(bob.id, 'Deduplicate likes and reposts');
+    const createdAt = new Date().toISOString();
 
     // Like -> unlike -> like again should keep a single LIKE notification row
     await notificationsService.handleInteractionEvent({
@@ -782,12 +783,14 @@ function runNotificationsTests(): void {
       actorId: alice.id,
       recipientId: bob.id,
       postId: post.id,
+      createdAt,
     });
     await notificationsService.handleInteractionEvent({
       type: 'POST_LIKED',
       actorId: alice.id,
       recipientId: bob.id,
       postId: post.id,
+      createdAt,
     });
 
     // Repost twice should keep a single REPOST notification row
@@ -796,12 +799,14 @@ function runNotificationsTests(): void {
       actorId: alice.id,
       recipientId: bob.id,
       postId: post.id,
+      createdAt,
     });
     await notificationsService.handleInteractionEvent({
       type: 'POST_REPOSTED',
       actorId: alice.id,
       recipientId: bob.id,
       postId: post.id,
+      createdAt,
     });
 
     // Follow twice should keep a single FOLLOW notification row
@@ -809,62 +814,13 @@ function runNotificationsTests(): void {
       type: 'USER_FOLLOWED',
       actorId: alice.id,
       recipientId: bob.id,
+      createdAt,
     });
     await notificationsService.handleInteractionEvent({
       type: 'USER_FOLLOWED',
       actorId: alice.id,
       recipientId: bob.id,
-    });
-
-    const bobNotifs = prismaMock.notifications.filter((n) => n.recipientId === bob.id);
-    assert.equal(bobNotifs.length, 3);
-    assert.deepEqual(bobNotifs.map((n) => n.type).sort(), ['FOLLOW', 'LIKE', 'REPOST']);
-  });
-
-  void test('NotificationsService deduplicates repeated like, repost, and follow toggles', async () => {
-    const notificationsService = app.get(NotificationsService);
-    const alice = prismaMock.seedUser({ username: 'alice_dedup' });
-    const bob = prismaMock.seedUser({ username: 'bob_dedup' });
-    const post = prismaMock.seedPost(bob.id, 'Deduplicate likes and reposts');
-
-    // Like -> unlike -> like again should keep a single LIKE notification row
-    await notificationsService.handleInteractionEvent({
-      type: 'POST_LIKED',
-      actorId: alice.id,
-      recipientId: bob.id,
-      postId: post.id,
-    });
-    await notificationsService.handleInteractionEvent({
-      type: 'POST_LIKED',
-      actorId: alice.id,
-      recipientId: bob.id,
-      postId: post.id,
-    });
-
-    // Repost twice should keep a single REPOST notification row
-    await notificationsService.handleInteractionEvent({
-      type: 'POST_REPOSTED',
-      actorId: alice.id,
-      recipientId: bob.id,
-      postId: post.id,
-    });
-    await notificationsService.handleInteractionEvent({
-      type: 'POST_REPOSTED',
-      actorId: alice.id,
-      recipientId: bob.id,
-      postId: post.id,
-    });
-
-    // Follow twice should keep a single FOLLOW notification row
-    await notificationsService.handleInteractionEvent({
-      type: 'USER_FOLLOWED',
-      actorId: alice.id,
-      recipientId: bob.id,
-    });
-    await notificationsService.handleInteractionEvent({
-      type: 'USER_FOLLOWED',
-      actorId: alice.id,
-      recipientId: bob.id,
+      createdAt,
     });
 
     const bobNotifs = prismaMock.notifications.filter((n) => n.recipientId === bob.id);

@@ -48,31 +48,34 @@ test('RateLimitGuard enforces request limit and returns 429 RATE_LIMITED with Re
 });
 
 test('RateLimitGuard uses Redis when configured and fails open to in-memory on Redis error', async () => {
+  const guard = new RateLimitGuard();
+  let redisCalls = 0;
+  let shouldFail = false;
+  guard.setRedisClientForTesting({
+    incrementWindow: async () => {
+      redisCalls += 1;
+      if (shouldFail) {
+        throw new Error('ECONNREFUSED');
+      }
+      return { count: redisCalls, ttlMs: 30_000 };
+    },
+    close: async () => undefined,
+  });
+
   const moduleRef = await Test.createTestingModule({
     imports: [RateLimitModule],
     controllers: [RateLimitTestController],
-  }).compile();
+  })
+    .overrideGuard(RateLimitGuard)
+    .useValue(guard)
+    .compile();
 
   const app = moduleRef.createNestApplication();
   app.useGlobalFilters(new AllExceptionsFilter());
   await app.init();
 
   try {
-    const guard = moduleRef.get(RateLimitGuard);
     const server = app.getHttpServer();
-
-    let redisCalls = 0;
-    let shouldFail = false;
-    guard.setRedisClientForTesting({
-      incrementWindow: async () => {
-        redisCalls += 1;
-        if (shouldFail) {
-          throw new Error('ECONNREFUSED');
-        }
-        return { count: redisCalls, ttlMs: 30_000 };
-      },
-      close: async () => undefined,
-    });
 
     const r1 = await request(server).get('/rl-test/limited').expect(200);
     assert.equal(r1.headers['x-ratelimit-remaining'], '1');

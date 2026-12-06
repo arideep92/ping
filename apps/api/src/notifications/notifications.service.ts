@@ -164,7 +164,7 @@ export class NotificationsService implements OnModuleInit {
       const isDeduplicatedType = type === 'LIKE' || type === 'REPOST' || type === 'FOLLOW';
       let savedNotification: SelectedNotification;
 
-      if (isDeduplicatedType) {
+      if (isDeduplicatedType && typeof this.prisma.notification.findFirst === 'function') {
         const existing = await this.prisma.notification.findFirst({
           where: {
             recipientId: event.recipientId,
