@@ -2,9 +2,10 @@
 
 import { AUTH_CONSTANTS, type AuthUserDto } from '@ping/shared';
 import { updateUserProfileSchema, usernameSchema } from '@ping/validation';
-import { AlertCircle, CheckCircle2, Loader2, X } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { AlertCircle, CheckCircle2, Image as ImageIcon, Loader2, Upload, X } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiClientError, usersApi } from '@/lib/api';
+import { uploadFileToImageKit } from '@/lib/imagekit';
 
 interface EditProfileFormProps {
   user: AuthUserDto;
@@ -34,7 +35,19 @@ export function EditProfileForm({
   const [username, setUsername] = useState(user.username);
   const [bio, setBio] = useState(user.bio ?? '');
   const [avatarUrl, setAvatarUrl] = useState(user.avatarUrl ?? '');
+  const [avatarFileId, setAvatarFileId] = useState<string | null>(user.avatarFileId ?? null);
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const [avatarProgress, setAvatarProgress] = useState(0);
+
   const [coverImageUrl, setCoverImageUrl] = useState(user.coverImageUrl ?? '');
+  const [coverImageFileId, setCoverImageFileId] = useState<string | null>(
+    user.coverImageFileId ?? null,
+  );
+  const [coverUploading, setCoverUploading] = useState(false);
+  const [coverProgress, setCoverProgress] = useState(0);
+
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+  const coverInputRef = useRef<HTMLInputElement | null>(null);
 
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -47,7 +60,9 @@ export function EditProfileForm({
     setUsername(user.username);
     setBio(user.bio ?? '');
     setAvatarUrl(user.avatarUrl ?? '');
+    setAvatarFileId(user.avatarFileId ?? null);
     setCoverImageUrl(user.coverImageUrl ?? '');
+    setCoverImageFileId(user.coverImageFileId ?? null);
   }, [user]);
 
   useEffect(() => {
@@ -108,7 +123,9 @@ export function EditProfileForm({
       username,
       bio,
       avatarUrl,
+      avatarFileId: avatarUrl.trim() ? avatarFileId : null,
       coverImageUrl,
+      coverImageFileId: coverImageUrl.trim() ? coverImageFileId : null,
     });
 
     if (!parsed.success) {
@@ -150,6 +167,46 @@ export function EditProfileForm({
       }
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleProfileImageUpload = async (file: File, kind: 'avatar' | 'cover') => {
+    setFormError(null);
+    setFieldErrors((prev) => ({
+      ...prev,
+      ...(kind === 'avatar' ? { avatarUrl: undefined } : { coverImageUrl: undefined }),
+    }));
+
+    if (kind === 'avatar') {
+      setAvatarUploading(true);
+      setAvatarProgress(5);
+    } else {
+      setCoverUploading(true);
+      setCoverProgress(5);
+    }
+
+    try {
+      const result = await uploadFileToImageKit(file, kind, (pct) => {
+        if (kind === 'avatar') setAvatarProgress(pct);
+        else setCoverProgress(pct);
+      });
+
+      if (kind === 'avatar') {
+        setAvatarUrl(result.url);
+        setAvatarFileId(result.fileId);
+      } else {
+        setCoverImageUrl(result.url);
+        setCoverImageFileId(result.fileId);
+      }
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Unable to upload image.';
+      setFieldErrors((prev) => ({
+        ...prev,
+        ...(kind === 'avatar' ? { avatarUrl: msg } : { coverImageUrl: msg }),
+      }));
+    } finally {
+      if (kind === 'avatar') setAvatarUploading(false);
+      else setCoverUploading(false);
     }
   };
 
@@ -275,31 +332,83 @@ export function EditProfileForm({
         ) : null}
       </div>
 
-      <div className="space-y-1.5">
+      <div className="space-y-2">
         <div className="flex items-center justify-between">
           <label
             htmlFor="edit-avatarUrl"
             className="block text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-[#94A0B8]"
           >
-            Avatar image URL
+            Avatar
           </label>
-          {avatarUrl ? (
+          <div className="flex items-center gap-2">
+            <input
+              ref={avatarInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/avif"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void handleProfileImageUpload(file, 'avatar');
+                e.target.value = '';
+              }}
+            />
             <button
               type="button"
-              onClick={() => setAvatarUrl('')}
-              className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-900 dark:text-[#94A0B8] dark:hover:text-[#F3F5F8]"
+              disabled={saving || avatarUploading}
+              onClick={() => avatarInputRef.current?.click()}
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50"
             >
-              <X className="h-3 w-3" /> Clear
+              {avatarUploading ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <Upload className="h-3 w-3" />
+              )}
+              {avatarUploading
+                ? `Uploading ${avatarProgress}%`
+                : avatarUrl
+                  ? 'Replace'
+                  : 'Upload image'}
             </button>
-          ) : null}
+            {avatarUrl ? (
+              <button
+                type="button"
+                disabled={saving || avatarUploading}
+                onClick={() => {
+                  setAvatarUrl('');
+                  setAvatarFileId(null);
+                }}
+                className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-rose-500 dark:text-[#94A0B8]"
+              >
+                <X className="h-3 w-3" /> Remove
+              </button>
+            ) : null}
+          </div>
         </div>
+
+        {avatarUrl ? (
+          <div className="flex items-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={avatarUrl}
+              alt="Avatar preview"
+              className="h-12 w-12 rounded-full border border-[var(--border-subtle)] object-cover"
+            />
+            <span className="truncate font-mono text-[11px] text-[var(--text-muted)]">
+              {avatarFileId ? 'Uploaded to ImageKit' : avatarUrl}
+            </span>
+          </div>
+        ) : null}
+
         <input
           id="edit-avatarUrl"
           type="url"
           value={avatarUrl}
-          onChange={(e) => setAvatarUrl(e.target.value)}
-          disabled={saving}
-          placeholder="https://example.com/avatar.jpg"
+          onChange={(e) => {
+            setAvatarUrl(e.target.value);
+            setAvatarFileId(null);
+          }}
+          disabled={saving || avatarUploading}
+          placeholder="Or paste an external image URL (https://...)"
           className={`${inputBase} ${fieldErrors.avatarUrl ? inputErr : inputNormal}`}
         />
         {fieldErrors.avatarUrl ? (
@@ -307,31 +416,76 @@ export function EditProfileForm({
         ) : null}
       </div>
 
-      <div className="space-y-1.5">
+      <div className="space-y-2">
         <div className="flex items-center justify-between">
           <label
             htmlFor="edit-coverImageUrl"
             className="block text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-[#94A0B8]"
           >
-            Cover image URL
+            Cover image
           </label>
-          {coverImageUrl ? (
+          <div className="flex items-center gap-2">
+            <input
+              ref={coverInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/avif"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void handleProfileImageUpload(file, 'cover');
+                e.target.value = '';
+              }}
+            />
             <button
               type="button"
-              onClick={() => setCoverImageUrl('')}
-              className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-900 dark:text-[#94A0B8] dark:hover:text-[#F3F5F8]"
+              disabled={saving || coverUploading}
+              onClick={() => coverInputRef.current?.click()}
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50"
             >
-              <X className="h-3 w-3" /> Clear
+              {coverUploading ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <ImageIcon className="h-3 w-3" />
+              )}
+              {coverUploading
+                ? `Uploading ${coverProgress}%`
+                : coverImageUrl
+                  ? 'Replace'
+                  : 'Upload cover'}
             </button>
-          ) : null}
+            {coverImageUrl ? (
+              <button
+                type="button"
+                disabled={saving || coverUploading}
+                onClick={() => {
+                  setCoverImageUrl('');
+                  setCoverImageFileId(null);
+                }}
+                className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-rose-500 dark:text-[#94A0B8]"
+              >
+                <X className="h-3 w-3" /> Remove
+              </button>
+            ) : null}
+          </div>
         </div>
+
+        {coverImageUrl ? (
+          <div className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={coverImageUrl} alt="Cover preview" className="h-24 w-full object-cover" />
+          </div>
+        ) : null}
+
         <input
           id="edit-coverImageUrl"
           type="url"
           value={coverImageUrl}
-          onChange={(e) => setCoverImageUrl(e.target.value)}
-          disabled={saving}
-          placeholder="https://example.com/cover.jpg"
+          onChange={(e) => {
+            setCoverImageUrl(e.target.value);
+            setCoverImageFileId(null);
+          }}
+          disabled={saving || coverUploading}
+          placeholder="Or paste an external cover URL (https://...)"
           className={`${inputBase} ${fieldErrors.coverImageUrl ? inputErr : inputNormal}`}
         />
         {fieldErrors.coverImageUrl ? (
@@ -353,7 +507,9 @@ export function EditProfileForm({
 
         <button
           type="submit"
-          disabled={saving || availability.status === 'checking'}
+          disabled={
+            saving || avatarUploading || coverUploading || availability.status === 'checking'
+          }
           className="inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-5 py-2 text-sm font-semibold text-white transition-all hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-60"
         >
           {saving ? (

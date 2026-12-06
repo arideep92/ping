@@ -19,17 +19,15 @@ import type {
   GetPostResult,
   LinkPreviewResult,
   PostFeedResult,
-  PresignPostMediaResult,
+  UserRepliesResult,
 } from '@ping/shared';
 import {
   createPostSchema,
   linkPreviewQuerySchema,
   postPaginationQuerySchema,
-  presignPostMediaSchema,
   type CreatePostInput,
   type LinkPreviewQueryInput,
   type PostPaginationQueryInput,
-  type PresignPostMediaInput,
 } from '@ping/validation';
 import type { Request } from 'express';
 import { AuthGuard, resolveOptionalUserId } from '../auth/auth.guard';
@@ -39,29 +37,15 @@ import { CurrentAuth } from '../auth/current-auth.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { RateLimit, RateLimitGuard } from '../common/rate-limit/rate-limit.guard';
 import { LinkPreviewService } from './link-preview.service';
-import { PostMediaService } from './post-media.service';
 import { PostsService } from './posts.service';
 
 @Controller('posts')
 export class PostsController {
   constructor(
     @Inject(PostsService) private readonly postsService: PostsService,
-    @Inject(PostMediaService) private readonly postMediaService: PostMediaService,
     @Inject(LinkPreviewService) private readonly linkPreviewService: LinkPreviewService,
     @Inject(AuthService) private readonly authService: AuthService,
   ) {}
-
-  @Post('media/presign')
-  @UseGuards(AuthGuard, RateLimitGuard)
-  @RateLimit({ keyPrefix: 'posts:media:presign', limit: 20, windowSeconds: 60 })
-  @HttpCode(HttpStatus.CREATED)
-  async presignMedia(
-    @CurrentAuth() auth: AuthenticatedContext,
-    @Body(new ZodValidationPipe(presignPostMediaSchema)) body: PresignPostMediaInput,
-  ): Promise<ApiSuccessResponse<PresignPostMediaResult>> {
-    const data = await this.postMediaService.presignPostMedia(auth.user.id, body);
-    return { success: true, data };
-  }
 
   @Get('link-preview')
   @UseGuards(AuthGuard, RateLimitGuard)
@@ -122,6 +106,15 @@ export class UserPostsController {
   ): Promise<ApiSuccessResponse<PostFeedResult>> {
     const viewerUserId = await resolveOptionalUserId(this.authService, req);
     const data = await this.postsService.getUserPosts(username, query, viewerUserId);
+    return { success: true, data };
+  }
+
+  @Get(':username/replies')
+  async getUserReplies(
+    @Param('username') username: string,
+    @Query(new ZodValidationPipe(postPaginationQuerySchema)) query: PostPaginationQueryInput,
+  ): Promise<ApiSuccessResponse<UserRepliesResult>> {
+    const data = await this.postsService.getUserReplies(username, query);
     return { success: true, data };
   }
 }

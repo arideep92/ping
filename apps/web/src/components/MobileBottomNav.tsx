@@ -1,6 +1,6 @@
 'use client';
 
-import { Bell, Bookmark, Home, Settings, User } from 'lucide-react';
+import { Bell, Bookmark, Home, Search, Settings, User } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useNotifications } from './NotificationsProvider';
@@ -16,6 +16,7 @@ export function MobileBottomNav({ username }: MobileBottomNavProps) {
 
   const items = [
     { href: '/home', label: 'Feed', icon: Home, active: pathname === '/home' },
+    { href: '/explore', label: 'Explore', icon: Search, active: pathname === '/explore' },
     {
       href: '/notifications',
       label: 'Alerts',
@@ -54,7 +55,7 @@ export function MobileBottomNav({ username }: MobileBottomNavProps) {
       style={{ backgroundColor: 'var(--bg-glass)' }}
       className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border-subtle)] backdrop-blur-xl lg:hidden"
     >
-      <div className="mx-auto grid max-w-md grid-cols-4 px-2 py-1.5">
+      <div className="mx-auto grid max-w-md grid-cols-5 px-2 py-1.5">
         {items.map((item) => {
           const Icon = item.icon;
           return (

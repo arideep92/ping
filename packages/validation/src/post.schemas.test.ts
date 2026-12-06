@@ -28,3 +28,24 @@ test('createPostSchema validates media attachments and altText', () => {
   });
   assert.equal(badUrl.success, false);
 });
+
+test('createPostSchema enforces combined 4-attachment limit across media, attachmentIds, and attachments', () => {
+  const combinedOverLimit = createPostSchema.safeParse({
+    content: 'Too many total attachments',
+    media: [
+      { mediaUrl: 'https://example.com/1.jpg', mediaType: 'IMAGE' },
+      { mediaUrl: 'https://example.com/2.jpg', mediaType: 'IMAGE' },
+    ],
+    attachmentIds: ['att-1', 'att-2'],
+    attachments: [{ id: 'att-3', altText: 'Extra' }],
+  });
+  assert.equal(combinedOverLimit.success, false);
+
+  const combinedAtLimit = createPostSchema.safeParse({
+    content: 'Exactly four attachments',
+    media: [{ mediaUrl: 'https://example.com/1.jpg', mediaType: 'IMAGE' }],
+    attachmentIds: ['att-1', 'att-2'],
+    attachments: [{ id: 'att-3', altText: 'Fourth' }],
+  });
+  assert.equal(combinedAtLimit.success, true);
+});

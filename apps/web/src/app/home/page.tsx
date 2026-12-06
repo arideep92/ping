@@ -1,16 +1,16 @@
 'use client';
 
 import type { AuthUserDto, PostDto, PostFeedResult } from '@ping/shared';
-import { AlertCircle, Loader2, RefreshCw, Sparkles } from 'lucide-react';
+import { AlertCircle, Loader2, RefreshCw, Sparkles, Users } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppShell } from '@/components/AppShell';
 import { PostCard } from '@/components/PostCard';
 import { PostComposer } from '@/components/PostComposer';
 import { useToast } from '@/components/ToastProvider';
 import { postsApi, usersApi } from '@/lib/api';
 
-type FeedFilter = 'all' | 'following';
+type FeedMode = 'discover' | 'following';
 
 export default function HomeTimelinePage() {
   const router = useRouter();
@@ -18,17 +18,23 @@ export default function HomeTimelinePage() {
   const [user, setUser] = useState<AuthUserDto | null>(null);
   const [feed, setFeed] = useState<PostFeedResult | null>(null);
   const [posts, setPosts] = useState<PostDto[]>([]);
-  const [filter, setFilter] = useState<FeedFilter>('all');
+  const [mode, setMode] = useState<FeedMode>('discover');
   const [loading, setLoading] = useState(true);
+  const [switchingMode, setSwitchingMode] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
 
   const loadInitial = useCallback(async () => {
     setLoading(true);
     setErrorMsg(null);
     try {
-      const [meRes, feedRes] = await Promise.all([usersApi.me(), postsApi.getFeed()]);
+      const [meRes, feedRes] = await Promise.all([
+        usersApi.me(),
+        postsApi.getFeed(null, 20, 'discover'),
+      ]);
       setUser(meRes.user);
       setFeed(feedRes);
       setPosts(feedRes.items);
@@ -43,12 +49,30 @@ export default function HomeTimelinePage() {
     void loadInitial();
   }, [loadInitial]);
 
+  const handleModeChange = async (nextMode: FeedMode) => {
+    if (nextMode === mode || switchingMode) return;
+    setMode(nextMode);
+    setSwitchingMode(true);
+    setErrorMsg(null);
+    try {
+      const feedRes = await postsApi.getFeed(null, 20, nextMode);
+      setFeed(feedRes);
+      setPosts(feedRes.items);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to load timeline.';
+      setErrorMsg(message);
+      pushToast({ variant: 'error', title: 'Load failed', description: message });
+    } finally {
+      setSwitchingMode(false);
+    }
+  };
+
   const handleRefreshFeed = async () => {
     if (refreshing) return;
     setRefreshing(true);
     setErrorMsg(null);
     try {
-      const feedRes = await postsApi.getFeed();
+      const feedRes = await postsApi.getFeed(null, 20, mode);
       setFeed(feedRes);
       setPosts(feedRes.items);
       pushToast({ variant: 'info', title: 'Timeline refreshed' });
@@ -61,12 +85,12 @@ export default function HomeTimelinePage() {
     }
   };
 
-  const handleLoadMore = async () => {
-    if (!feed?.hasMore || !feed.nextCursor || loadingMore) return;
+  const handleLoadMore = useCallback(async () => {
+    if (!feed?.hasMore || !feed.nextCursor || loadingMore || switchingMode) return;
     setLoadingMore(true);
     setErrorMsg(null);
     try {
-      const next = await postsApi.getFeed(feed.nextCursor);
+      const next = await postsApi.getFeed(feed.nextCursor, 20, mode);
       setFeed(next);
       setPosts((prev) => {
         const seen = new Set(prev.map((item) => item.id));
@@ -80,14 +104,25 @@ export default function HomeTimelinePage() {
     } finally {
       setLoadingMore(false);
     }
-  };
+  }, [feed?.hasMore, feed?.nextCursor, loadingMore, switchingMode, mode, pushToast]);
 
-  const visiblePosts = useMemo(() => {
-    if (filter === 'following' && user) {
-      return posts.filter((post) => post.author.id !== user.id);
-    }
-    return posts;
-  }, [filter, posts, user]);
+  // Infinite scroll observer
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    if (!sentinel || !feed?.hasMore || loading || switchingMode) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          void handleLoadMore();
+        }
+      },
+      { rootMargin: '240px' },
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [feed?.hasMore, loading, switchingMode, handleLoadMore]);
 
   if (loading || !user) {
     return (
@@ -131,18 +166,18 @@ export default function HomeTimelinePage() {
             >
               {(
                 [
-                  { id: 'all', label: 'All Signals' },
+                  { id: 'discover', label: 'For You' },
                   { id: 'following', label: 'Following' },
                 ] as const
               ).map((tab) => {
-                const active = filter === tab.id;
+                const active = mode === tab.id;
                 return (
                   <button
                     key={tab.id}
                     type="button"
                     role="tab"
                     aria-selected={active}
-                    onClick={() => setFilter(tab.id)}
+                    onClick={() => void handleModeChange(tab.id)}
                     className={`rounded-full px-3 py-1 text-xs font-semibold transition-all ${
                       active
                         ? 'bg-[var(--accent)] text-white shadow-xs'
@@ -159,7 +194,7 @@ export default function HomeTimelinePage() {
           <button
             type="button"
             onClick={() => void handleRefreshFeed()}
-            disabled={refreshing}
+            disabled={refreshing || switchingMode}
             aria-label="Refresh timeline"
             className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-50"
           >
@@ -196,25 +231,51 @@ export default function HomeTimelinePage() {
       ) : null}
 
       {/* Feed stream */}
-      {visiblePosts.length === 0 ? (
+      {switchingMode ? (
+        <div className="divide-y divide-[var(--border-subtle)]">
+          {Array.from({ length: 4 }, (_, idx) => (
+            <div key={idx} className="flex items-start gap-3.5 px-5 py-5">
+              <div className="skeleton-shimmer h-11 w-11 shrink-0 rounded-full" />
+              <div className="flex-1 space-y-2.5">
+                <div className="skeleton-shimmer h-4 w-44 rounded" />
+                <div className="skeleton-shimmer h-3.5 w-full rounded" />
+                <div className="skeleton-shimmer h-3.5 w-2/3 rounded" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : posts.length === 0 ? (
         <div className="px-6 py-20 text-center">
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--accent)]">
-            <Sparkles className="h-5 w-5" />
+            {mode === 'following' ? (
+              <Users className="h-5 w-5" />
+            ) : (
+              <Sparkles className="h-5 w-5" />
+            )}
           </div>
           <p className="font-display text-base font-bold text-[var(--text-primary)]">
-            {filter === 'following'
+            {mode === 'following'
               ? 'No posts from people you follow yet'
-              : 'Your timeline is quiet'}
+              : 'Ping is quiet right now'}
           </p>
-          <p className="mx-auto mt-1.5 max-w-xs text-sm text-[var(--text-secondary)]">
-            {filter === 'following'
-              ? 'Follow a few writers or switch back to All Signals to see your own pings.'
-              : 'Send your first ping above or follow people to fill your stream.'}
+          <p className="mx-auto mt-1.5 max-w-sm text-sm leading-relaxed text-[var(--text-secondary)]">
+            {mode === 'following'
+              ? 'Follow writers in For You to build your personal stream, or share your first ping above.'
+              : 'Be the first to share a ping above. Following people will also personalize your feed.'}
           </p>
+          {mode === 'following' ? (
+            <button
+              type="button"
+              onClick={() => void handleModeChange('discover')}
+              className="mt-5 inline-flex items-center rounded-full bg-[var(--accent)] px-5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[var(--accent-hover)]"
+            >
+              Browse For You
+            </button>
+          ) : null}
         </div>
       ) : (
         <div className="divide-y divide-[var(--border-subtle)]">
-          {visiblePosts.map((post) => (
+          {posts.map((post) => (
             <div key={post.id} className="animate-fade-up">
               <PostCard
                 post={post}
@@ -228,7 +289,7 @@ export default function HomeTimelinePage() {
       )}
 
       {feed?.hasMore ? (
-        <div className="border-t border-[var(--border-subtle)] p-5 text-center">
+        <div ref={sentinelRef} className="border-t border-[var(--border-subtle)] p-5 text-center">
           <button
             type="button"
             onClick={() => void handleLoadMore()}
@@ -236,7 +297,7 @@ export default function HomeTimelinePage() {
             className="inline-flex items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-5 py-2 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50"
           >
             {loadingMore ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            {loadingMore ? 'Loading...' : 'Load more'}
+            {loadingMore ? 'Loading more...' : 'Load more'}
           </button>
         </div>
       ) : null}

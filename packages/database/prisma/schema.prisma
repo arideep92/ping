@@ -49,7 +49,9 @@ model User {
   phoneVerifiedAt  DateTime?
   bio              String?
   avatarUrl        String?
+  avatarFileId     String?
   coverImageUrl    String?
+  coverImageFileId String?
   followersCount   Int        @default(0)
   followingCount   Int        @default(0)
   postsCount       Int        @default(0)
@@ -69,6 +71,7 @@ model User {
   notificationsReceived  Notification[]          @relation("NotificationRecipient")
   notificationsTriggered Notification[]          @relation("NotificationActor")
   notificationPreference NotificationPreference?
+  mediaAssets            MediaAsset[]
 
   @@index([phoneNumber])
   @@index([createdAt])
@@ -113,14 +116,15 @@ model Post {
 }
 
 model PostMedia {
-  id        String    @id @default(cuid())
-  postId    String
-  post      Post      @relation(fields: [postId], references: [id], onDelete: Cascade)
-  mediaUrl  String
-  mediaType MediaType @default(IMAGE)
-  altText   String?
-  position  Int       @default(0)
-  createdAt DateTime  @default(now())
+  id          String    @id @default(cuid())
+  postId      String
+  post        Post      @relation(fields: [postId], references: [id], onDelete: Cascade)
+  mediaUrl    String
+  mediaFileId String?
+  mediaType   MediaType @default(IMAGE)
+  altText     String?
+  position    Int       @default(0)
+  createdAt   DateTime  @default(now())
 
   @@index([postId, position])
 }
@@ -132,8 +136,10 @@ model PostAttachment {
   uploaderId String?
   status     PostAttachmentStatus @default(PENDING)
   objectKey  String               @unique
+  fileId     String?              @unique
   url        String
   mimeType   String
+  mediaType  MediaType            @default(IMAGE)
   width      Int
   height     Int
   altText    String?
@@ -143,6 +149,23 @@ model PostAttachment {
   @@index([postId, position])
   @@index([uploaderId, postId])
   @@index([status, createdAt])
+}
+
+model MediaAsset {
+  id         String    @id @default(cuid())
+  fileId     String    @unique
+  uploaderId String
+  uploader   User      @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
+  folder     String
+  url        String
+  mimeType   String
+  mediaType  MediaType @default(IMAGE)
+  fileSize   Int       @default(0)
+  width      Int       @default(0)
+  height     Int       @default(0)
+  createdAt  DateTime  @default(now())
+
+  @@index([uploaderId, createdAt])
 }
 
 model PostLinkPreview {

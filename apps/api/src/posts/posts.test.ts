@@ -19,8 +19,8 @@ import { AppModule } from '../app.module';
 import { CryptoService } from '../auth/crypto.service';
 import { AllExceptionsFilter } from '../common/filters/all-exceptions.filter';
 import { EmailService } from '../email/email.service';
+import { MediaService } from '../media/media.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { StorageService } from '../storage/storage.service';
 import { assertSafeExternalUrl, isPrivateOrUnsafeIp } from './link-preview.service';
 
 class PostsPrismaMock {
@@ -60,7 +60,9 @@ class PostsPrismaMock {
       phoneVerifiedAt: null,
       bio: null,
       avatarUrl: null,
+      avatarFileId: null,
       coverImageUrl: null,
+      coverImageFileId: null,
       followersCount: 0,
       followingCount: 0,
       postsCount: 0,
@@ -219,6 +221,8 @@ class PostsPrismaMock {
       data: {
         authorId: string;
         content: string;
+        createdAt?: Date;
+        deletedAt?: Date | null;
         media?: {
           create: Array<{
             mediaUrl: string;
@@ -230,7 +234,7 @@ class PostsPrismaMock {
       };
     }): Promise<Record<string, unknown>> => {
       this.seq += 1;
-      const now = new Date(Date.now() + this.seq);
+      const now = args.data.createdAt ?? new Date(Date.now() + this.seq);
       const post: Post = {
         id: `post_${this.seq}`,
         authorId: args.data.authorId,
@@ -240,7 +244,7 @@ class PostsPrismaMock {
         repostsCount: 0,
         createdAt: now,
         updatedAt: now,
-        deletedAt: null,
+        deletedAt: args.data.deletedAt ?? null,
       };
       this.posts.push(post);
 
@@ -250,6 +254,7 @@ class PostsPrismaMock {
             id: randomUUID(),
             postId: post.id,
             mediaUrl: m.mediaUrl,
+            mediaFileId: null,
             mediaType: m.mediaType,
             altText: m.altText,
             position: m.position,
@@ -294,16 +299,22 @@ class PostsPrismaMock {
     findMany: async (args: {
       where: {
         authorId?: string | { in: string[] };
+        author?: { isEmailVerified?: boolean };
         deletedAt?: null;
         OR?: Array<{ authorId?: string | { in: string[] } }>;
       };
       take?: number;
       cursor?: { id: string };
       skip?: number;
+      orderBy?: Array<Record<string, 'asc' | 'desc'>>;
     }): Promise<Array<Record<string, unknown>>> => {
       let matches = this.posts.filter((p) => {
         const matchDeleted =
           args.where.deletedAt === undefined || p.deletedAt === args.where.deletedAt;
+        const postAuthor = this.users.find((u) => u.id === p.authorId);
+        const matchVerified =
+          args.where.author?.isEmailVerified === undefined ||
+          postAuthor?.isEmailVerified === args.where.author.isEmailVerified;
         let matchAuthor = true;
         if (typeof args.where.authorId === 'string') {
           matchAuthor = p.authorId === args.where.authorId;
@@ -318,10 +329,19 @@ class PostsPrismaMock {
             return false;
           });
         }
-        return matchDeleted && matchAuthor;
+        return matchDeleted && matchVerified && matchAuthor;
       });
 
+      const primaryOrder = args.orderBy?.[0];
       matches = [...matches].sort((a, b) => {
+        if (primaryOrder?.likesCount === 'desc') {
+          const likesDiff = b.likesCount - a.likesCount;
+          if (likesDiff !== 0) return likesDiff;
+        }
+        if (primaryOrder?.createdAt === 'asc') {
+          const diff = a.createdAt.getTime() - b.createdAt.getTime();
+          return diff !== 0 ? diff : a.id.localeCompare(b.id);
+        }
         const diff = b.createdAt.getTime() - a.createdAt.getTime();
         return diff !== 0 ? diff : b.id.localeCompare(a.id);
       });
@@ -397,8 +417,10 @@ class PostsPrismaMock {
         uploaderId: args.data.uploaderId ?? null,
         status: args.data.status ?? 'PENDING',
         objectKey: args.data.objectKey,
+        fileId: args.data.objectKey,
         url: args.data.url,
         mimeType: args.data.mimeType,
+        mediaType: 'IMAGE',
         width: args.data.width,
         height: args.data.height,
         altText: null,
@@ -440,6 +462,36 @@ class PostsPrismaMock {
       this.attachments[idx] = updated;
       return { ...updated };
     },
+    updateMany: async (args: {
+      where: {
+        id: string;
+        uploaderId?: string;
+        postId?: string | null;
+        status?: { not?: 'PENDING' | 'READY' };
+      };
+      data: {
+        postId?: string | null;
+        status?: 'PENDING' | 'READY';
+        position?: number;
+        altText?: string | null;
+      };
+    }): Promise<{ count: number }> => {
+      let count = 0;
+      this.attachments = this.attachments.map((a) => {
+        const matchId = a.id === args.where.id;
+        const matchUploader =
+          args.where.uploaderId === undefined || a.uploaderId === args.where.uploaderId;
+        const matchPost = args.where.postId === undefined || a.postId === args.where.postId;
+        const matchStatus =
+          args.where.status?.not === undefined || a.status !== args.where.status.not;
+        if (matchId && matchUploader && matchPost && matchStatus) {
+          count += 1;
+          return { ...a, ...args.data };
+        }
+        return a;
+      });
+      return { count };
+    },
     deleteMany: async (args: { where: { id?: { in: string[] } } }): Promise<{ count: number }> => {
       const before = this.attachments.length;
       if (args.where.id?.in) {
@@ -475,18 +527,6 @@ runPostsTests();
 function runPostsTests(): void {
   const prismaMock = new PostsPrismaMock();
   const crypto = new CryptoService();
-  const uploadedObjectKeys = new Set<string>();
-  const storageMock = {
-    buildPostMediaKey: (userId: string, mimeType: string) =>
-      `posts/${userId}/${randomUUID()}.${mimeType.split('/')[1] === 'jpeg' ? 'jpg' : mimeType.split('/')[1]}`,
-    getPublicUrl: (key: string) => `https://media.ping.test/${key}`,
-    createPresignedUploadUrl: async ({ objectKey }: { objectKey: string }) =>
-      `https://r2.ping.test/upload/${objectKey}?X-Amz-Signature=mock`,
-    verifyObjectExists: async (objectKey: string) => uploadedObjectKeys.has(objectKey),
-    deleteObject: async (objectKey: string) => {
-      uploadedObjectKeys.delete(objectKey);
-    },
-  };
 
   let app: Awaited<
     ReturnType<ReturnType<typeof Test.createTestingModule>['compile']>
@@ -495,6 +535,7 @@ function runPostsTests(): void {
       ? Awaited<A>
       : never
     : never;
+  let mediaService: MediaService;
 
   before(async () => {
     const moduleRef = await Test.createTestingModule({
@@ -502,12 +543,11 @@ function runPostsTests(): void {
     })
       .overrideProvider(PrismaService)
       .useValue(prismaMock)
-      .overrideProvider(StorageService)
-      .useValue(storageMock)
       .overrideProvider(EmailService)
       .useValue({ sendOtpEmail: async () => true })
       .compile();
 
+    mediaService = moduleRef.get(MediaService);
     app = moduleRef.createNestApplication();
     app.use(cookieParser());
     app.useGlobalFilters(new AllExceptionsFilter());
@@ -516,7 +556,6 @@ function runPostsTests(): void {
 
   beforeEach(() => {
     prismaMock.reset();
-    uploadedObjectKeys.clear();
   });
 
   after(async () => {
@@ -661,9 +700,9 @@ function runPostsTests(): void {
       .send({ content: 'Grace post 2' })
       .expect(201);
 
-    // Feed page 1 (limit=2) -> Grace post 2, Ada post 1
+    // Following feed page 1 (limit=2) -> Grace post 2, Ada post 1
     const feed1 = await request(server)
-      .get('/feed?limit=2')
+      .get('/feed?limit=2&mode=following')
       .set('Authorization', `Bearer ${adaToken}`)
       .expect(200);
     assert.equal(feed1.body.data.items.length, 2);
@@ -672,9 +711,9 @@ function runPostsTests(): void {
     assert.equal(feed1.body.data.items[1].content, 'Ada post 1');
     assert.equal(feed1.body.data.items[1].isOwner, true);
 
-    // Feed page 2 -> Grace post 1
+    // Following feed page 2 -> Grace post 1
     const feed2 = await request(server)
-      .get(`/feed?limit=2&cursor=${feed1.body.data.nextCursor}`)
+      .get(`/feed?limit=2&mode=following&cursor=${feed1.body.data.nextCursor}`)
       .set('Authorization', `Bearer ${adaToken}`)
       .expect(200);
     assert.equal(feed2.body.data.items.length, 1);
@@ -694,7 +733,7 @@ function runPostsTests(): void {
       .expect(200);
 
     const feedAfterDelete = await request(server)
-      .get('/feed')
+      .get('/feed?mode=following')
       .set('Authorization', `Bearer ${adaToken}`)
       .expect(200);
     assert.equal(feedAfterDelete.body.data.items.length, 2);
@@ -708,7 +747,274 @@ function runPostsTests(): void {
     assert.equal(adaProfilePosts.body.data.items.length, 0);
   });
 
-  void test('Presigned S3/R2 upload validates MIME/size, ownership, HeadObject existence, and >4 attachment cap', async () => {
+  void test('Discovery feed serves new users with zero follows, prevents consecutive same-creator posts, paginates without duplicates, and handles empty state', async () => {
+    const server = app.getHttpServer();
+    const { user: newbie, token: newbieToken } = authUser({ username: 'newbie_user' });
+    const { token: otherNewbieToken } = authUser({ username: 'other_newbie' });
+
+    // Empty database -> clean empty feed
+    const emptyFeed = await request(server)
+      .get('/feed')
+      .set('Authorization', `Bearer ${newbieToken}`)
+      .expect(200);
+    assert.deepEqual(emptyFeed.body.data, { items: [], nextCursor: null, hasMore: false });
+
+    // Create posts from 3 verified creators and 1 unverified creator + 1 deleted post
+    const { token: creatorAToken } = authUser({ username: 'creator_a' });
+    const { token: creatorBToken } = authUser({ username: 'creator_b' });
+    const { token: creatorCToken } = authUser({ username: 'creator_c' });
+    const { user: unverifiedUser } = authUser({
+      username: 'unverified_creator',
+      isEmailVerified: false,
+    });
+
+    await prismaMock.post.create({
+      data: {
+        authorId: unverifiedUser.id,
+        content: 'Private/unverified post should never appear',
+      },
+    });
+
+    const deletedRes = await request(server)
+      .post('/posts')
+      .set('Authorization', `Bearer ${creatorAToken}`)
+      .send({ content: 'Deleted post should never appear' })
+      .expect(201);
+    await request(server)
+      .delete(`/posts/${deletedRes.body.data.post.id}`)
+      .set('Authorization', `Bearer ${creatorAToken}`)
+      .expect(200);
+
+    for (let i = 1; i <= 2; i += 1) {
+      await request(server)
+        .post('/posts')
+        .set('Authorization', `Bearer ${creatorAToken}`)
+        .send({ content: `Creator A post ${i}` })
+        .expect(201);
+      await request(server)
+        .post('/posts')
+        .set('Authorization', `Bearer ${creatorBToken}`)
+        .send({ content: `Creator B post ${i}` })
+        .expect(201);
+      await request(server)
+        .post('/posts')
+        .set('Authorization', `Bearer ${creatorCToken}`)
+        .send({ content: `Creator C post ${i}` })
+        .expect(201);
+    }
+
+    // New user with 0 follows gets discovery posts across pages with no duplicates
+    const page1 = await request(server)
+      .get('/feed?limit=4')
+      .set('Authorization', `Bearer ${newbieToken}`)
+      .expect(200);
+    assert.equal(page1.body.data.items.length, 4);
+    assert.equal(page1.body.data.hasMore, true);
+    assert.ok(String(page1.body.data.nextCursor).startsWith('feed_v1:'));
+
+    const page2 = await request(server)
+      .get(`/feed?limit=4&cursor=${encodeURIComponent(page1.body.data.nextCursor)}`)
+      .set('Authorization', `Bearer ${newbieToken}`)
+      .expect(200);
+    assert.equal(page2.body.data.items.length, 2);
+    assert.equal(page2.body.data.hasMore, false);
+
+    const allItems = [...page1.body.data.items, ...page2.body.data.items] as Array<{
+      id: string;
+      authorId: string;
+      content: string;
+    }>;
+    assert.equal(allItems.length, 6);
+    assert.equal(new Set(allItems.map((p) => p.id)).size, 6);
+    assert.ok(
+      allItems.every((p) => !p.content.includes('unverified') && !p.content.includes('Deleted')),
+    );
+
+    // Verify no consecutive posts from the same creator when multiple creators are present
+    for (let i = 1; i < page1.body.data.items.length; i += 1) {
+      assert.notEqual(page1.body.data.items[i].authorId, page1.body.data.items[i - 1].authorId);
+    }
+
+    // Verify different users get valid personalized discovery feeds
+    const otherUserFeed = await request(server)
+      .get('/feed?limit=6')
+      .set('Authorization', `Bearer ${otherNewbieToken}`)
+      .expect(200);
+    assert.equal(otherUserFeed.body.data.items.length, 6);
+    assert.notEqual(newbie.id, '');
+  });
+
+  void test('Newly registered users see eligible historical posts created before registration without duplicates', async () => {
+    const server = app.getHttpServer();
+
+    const oldCreator = prismaMock.seedUser({ username: 'old_creator' });
+    const recentCreator = prismaMock.seedUser({ username: 'recent_creator' });
+    const unverifiedOldCreator = prismaMock.seedUser({
+      username: 'unverified_old_creator',
+      isEmailVerified: false,
+    });
+
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+
+    // User A creates an older public post before User B registers
+    const historicalPost = await prismaMock.post.create({
+      data: {
+        authorId: oldCreator.id,
+        content: 'Historical public post from 30 days ago',
+        createdAt: thirtyDaysAgo,
+      },
+    });
+
+    // Deleted and unverified older posts must remain hidden
+    await prismaMock.post.create({
+      data: {
+        authorId: oldCreator.id,
+        content: 'Deleted historical post should stay hidden',
+        createdAt: new Date(thirtyDaysAgo.getTime() + 1000),
+        deletedAt: new Date(),
+      },
+    });
+    await prismaMock.post.create({
+      data: {
+        authorId: unverifiedOldCreator.id,
+        content: 'Unverified historical post should stay hidden',
+        createdAt: new Date(thirtyDaysAgo.getTime() + 2000),
+      },
+    });
+
+    // Seed > 200 newer posts so the historical post sits outside the top-200 recent slice
+    for (let i = 0; i < 205; i += 1) {
+      await prismaMock.post.create({
+        data: {
+          authorId: recentCreator.id,
+          content: `Newer public post ${i}`,
+          createdAt: new Date(Date.now() - (210 - i) * 60 * 1000),
+        },
+      });
+    }
+
+    // User B registers after all those posts were created and follows no one
+    const userB = prismaMock.seedUser({ username: 'late_register_user' });
+    const userBToken = 'late-register-token';
+    prismaMock.seedSession(userB.id, crypto.hashSessionToken(userBToken));
+
+    const seenIds = new Set<string>();
+    let cursor: string | null = null;
+    let sawHistoricalPost = false;
+
+    for (let page = 0; page < 15; page += 1) {
+      const qs = cursor ? `/feed?limit=25&cursor=${encodeURIComponent(cursor)}` : '/feed?limit=25';
+      const res = await request(server)
+        .get(qs)
+        .set('Authorization', `Bearer ${userBToken}`)
+        .expect(200);
+
+      const items = res.body.data.items as Array<{ id: string; content: string }>;
+      for (const item of items) {
+        assert.equal(seenIds.has(item.id), false, `Duplicate post ${item.id} on page ${page}`);
+        seenIds.add(item.id);
+        assert.equal(item.content.includes('should stay hidden'), false);
+        if (item.id === historicalPost.id) {
+          sawHistoricalPost = true;
+        }
+      }
+
+      if (!res.body.data.hasMore) {
+        break;
+      }
+      cursor = res.body.data.nextCursor as string;
+      assert.ok(cursor);
+    }
+
+    assert.equal(sawHistoricalPost, true);
+  });
+
+  void test('Newly registered users see eligible historical posts created before registration without duplicates', async () => {
+    const server = app.getHttpServer();
+
+    const oldCreator = prismaMock.seedUser({ username: 'old_creator' });
+    const recentCreator = prismaMock.seedUser({ username: 'recent_creator' });
+    const unverifiedOldCreator = prismaMock.seedUser({
+      username: 'unverified_old_creator',
+      isEmailVerified: false,
+    });
+
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+
+    // User A creates an older public post before User B registers
+    const historicalPost = await prismaMock.post.create({
+      data: {
+        authorId: oldCreator.id,
+        content: 'Historical public post from 30 days ago',
+        createdAt: thirtyDaysAgo,
+      },
+    });
+
+    // Deleted and unverified older posts must remain hidden
+    await prismaMock.post.create({
+      data: {
+        authorId: oldCreator.id,
+        content: 'Deleted historical post should stay hidden',
+        createdAt: new Date(thirtyDaysAgo.getTime() + 1000),
+        deletedAt: new Date(),
+      },
+    });
+    await prismaMock.post.create({
+      data: {
+        authorId: unverifiedOldCreator.id,
+        content: 'Unverified historical post should stay hidden',
+        createdAt: new Date(thirtyDaysAgo.getTime() + 2000),
+      },
+    });
+
+    // Seed > 200 newer posts so the historical post sits outside the top-200 recent slice
+    for (let i = 0; i < 205; i += 1) {
+      await prismaMock.post.create({
+        data: {
+          authorId: recentCreator.id,
+          content: `Newer public post ${i}`,
+          createdAt: new Date(Date.now() - (210 - i) * 60 * 1000),
+        },
+      });
+    }
+
+    // User B registers after all those posts were created and follows no one
+    const userB = prismaMock.seedUser({ username: 'late_register_user' });
+    const userBToken = 'late-register-token';
+    prismaMock.seedSession(userB.id, crypto.hashSessionToken(userBToken));
+
+    const seenIds = new Set<string>();
+    let cursor: string | null = null;
+    let sawHistoricalPost = false;
+
+    for (let page = 0; page < 15; page += 1) {
+      const qs = cursor ? `/feed?limit=25&cursor=${encodeURIComponent(cursor)}` : '/feed?limit=25';
+      const res = await request(server)
+        .get(qs)
+        .set('Authorization', `Bearer ${userBToken}`)
+        .expect(200);
+
+      const items = res.body.data.items as Array<{ id: string; content: string }>;
+      for (const item of items) {
+        assert.equal(seenIds.has(item.id), false, `Duplicate post ${item.id} on page ${page}`);
+        seenIds.add(item.id);
+        assert.equal(item.content.includes('should stay hidden'), false);
+        if (item.id === historicalPost.id) {
+          sawHistoricalPost = true;
+        }
+      }
+
+      if (!res.body.data.hasMore) {
+        break;
+      }
+      cursor = res.body.data.nextCursor as string;
+      assert.ok(cursor);
+    }
+
+    assert.equal(sawHistoricalPost, true);
+  });
+
+  void test('Post attachments enforce ownership, >4 cap, and serialize in feed and post detail', async () => {
     const server = app.getHttpServer();
     const ada = prismaMock.seedUser({ username: 'ada_media' });
     const adaToken = 'ada-media-token';
@@ -718,38 +1024,20 @@ function runPostsTests(): void {
     const graceToken = 'grace-media-token';
     prismaMock.seedSession(grace.id, crypto.hashSessionToken(graceToken));
 
-    // Reject disallowed MIME type
-    await request(server)
-      .post('/posts/media/presign')
-      .set('Authorization', `Bearer ${adaToken}`)
-      .send({ mimeType: 'application/pdf', fileSize: 1024 })
-      .expect(400);
-
-    // Reject oversized file (> 5 MB)
-    await request(server)
-      .post('/posts/media/presign')
-      .set('Authorization', `Bearer ${adaToken}`)
-      .send({ mimeType: 'image/png', fileSize: 5_242_881 })
-      .expect(400);
-
-    // Presign 5 attachments for Ada
-    const presigned: Array<{ attachmentId: string; objectKey: string }> = [];
+    const createdAttachments: PostAttachment[] = [];
     for (let i = 0; i < 5; i += 1) {
-      const res = await request(server)
-        .post('/posts/media/presign')
-        .set('Authorization', `Bearer ${adaToken}`)
-        .send({ mimeType: 'image/png', fileSize: 1024, width: 120, height: 80 })
-        .expect(201);
-
-      assert.ok(res.body.data.attachmentId);
-      assert.ok(res.body.data.uploadUrl.startsWith('https://r2.ping.test/upload/'));
-      assert.ok(res.body.data.publicUrl.startsWith('https://media.ping.test/posts/'));
-      assert.equal(res.body.data.headers['Content-Type'], 'image/png');
-      assert.equal(res.body.data.expiresIn, 120);
-
-      const att = prismaMock.attachments.find((a) => a.id === res.body.data.attachmentId)!;
-      assert.equal(att.status, 'PENDING');
-      presigned.push({ attachmentId: att.id, objectKey: att.objectKey });
+      const att = await prismaMock.postAttachment.create({
+        data: {
+          uploaderId: ada.id,
+          status: 'PENDING',
+          objectKey: `ik_file_${i}`,
+          url: `https://ik.imagekit.io/demo/ping/users/${ada.id}/posts/img_${i}.png`,
+          mimeType: 'image/png',
+          width: 120,
+          height: 80,
+        },
+      });
+      createdAttachments.push(att);
     }
 
     // Reject > 4 attachments on post creation
@@ -758,7 +1046,7 @@ function runPostsTests(): void {
       .set('Authorization', `Bearer ${adaToken}`)
       .send({
         content: 'Too many images',
-        attachmentIds: presigned.map((p) => p.attachmentId),
+        attachmentIds: createdAttachments.map((a) => a.id),
       })
       .expect(400);
 
@@ -768,33 +1056,19 @@ function runPostsTests(): void {
       .set('Authorization', `Bearer ${graceToken}`)
       .send({
         content: 'Trying to steal attachment',
-        attachments: [{ id: presigned[0]!.attachmentId }],
+        attachments: [{ id: createdAttachments[0]!.id }],
       })
       .expect(403);
 
-    // Reject when S3/R2 HeadObjectCommand confirms object was NOT uploaded yet
-    await request(server)
-      .post('/posts')
-      .set('Authorization', `Bearer ${adaToken}`)
-      .send({
-        content: 'Missing S3 object',
-        attachments: [{ id: presigned[0]!.attachmentId }],
-      })
-      .expect(400);
-
-    // Simulate direct PUT upload to S3/R2 for first 2 attachments
-    uploadedObjectKeys.add(presigned[0]!.objectKey);
-    uploadedObjectKeys.add(presigned[1]!.objectKey);
-
-    // Create post with 2 verified attachments + alt text
+    // Create post with 2 attachments + alt text
     const createdRes = await request(server)
       .post('/posts')
       .set('Authorization', `Bearer ${adaToken}`)
       .send({
-        content: 'Signal & Paper S3 gallery',
+        content: 'Signal & Paper ImageKit gallery',
         attachments: [
-          { id: presigned[0]!.attachmentId, altText: 'Vermilion square one' },
-          { id: presigned[1]!.attachmentId, altText: 'Vermilion square two' },
+          { id: createdAttachments[0]!.id, altText: 'Vermilion square one' },
+          { id: createdAttachments[1]!.id, altText: 'Vermilion square two' },
         ],
       })
       .expect(201);
@@ -803,7 +1077,7 @@ function runPostsTests(): void {
     assert.equal(createdRes.body.data.post.attachments[0].altText, 'Vermilion square one');
     assert.equal(createdRes.body.data.post.attachments[1].position, 1);
 
-    const updatedAtt = prismaMock.attachments.find((a) => a.id === presigned[0]!.attachmentId)!;
+    const updatedAtt = prismaMock.attachments.find((a) => a.id === createdAttachments[0]!.id)!;
     assert.equal(updatedAtt.status, 'READY');
 
     // Verify attachments appear in GET /posts/:id and GET /feed
@@ -854,5 +1128,66 @@ function runPostsTests(): void {
       .get('/posts/link-preview?url=http://169.254.169.254/latest/meta-data/')
       .set('Authorization', `Bearer ${adaToken}`)
       .expect(400);
+  });
+
+  void test('PostsService.deletePost purges attached ImageKit media best-effort', async () => {
+    const server = app.getHttpServer();
+    const ada = prismaMock.seedUser({ username: 'ada_del_media' });
+    const adaToken = 'ada-del-media-token';
+    prismaMock.seedSession(ada.id, crypto.hashSessionToken(adaToken));
+
+    const att1 = await prismaMock.postAttachment.create({
+      data: {
+        uploaderId: ada.id,
+        status: 'PENDING',
+        objectKey: 'ik_del_1',
+        url: 'https://ik.imagekit.io/demo/ping/del_1.png',
+        mimeType: 'image/png',
+        width: 100,
+        height: 100,
+      },
+    });
+    const att2 = await prismaMock.postAttachment.create({
+      data: {
+        uploaderId: ada.id,
+        status: 'PENDING',
+        objectKey: 'ik_del_2',
+        url: 'https://ik.imagekit.io/demo/ping/del_2.png',
+        mimeType: 'image/png',
+        width: 100,
+        height: 100,
+      },
+    });
+
+    const createdRes = await request(server)
+      .post('/posts')
+      .set('Authorization', `Bearer ${adaToken}`)
+      .send({
+        content: 'Post with media to purge on delete',
+        attachmentIds: [att1.id, att2.id],
+      })
+      .expect(201);
+    const postId = createdRes.body.data.post.id as string;
+
+    const deletedFileIds: string[] = [];
+    const originalDeleteMedia = mediaService.deleteMedia.bind(mediaService);
+    mediaService.deleteMedia = async (uid: string, fileId: string) => {
+      assert.equal(uid, ada.id);
+      deletedFileIds.push(fileId);
+      if (fileId === 'ik_del_2') {
+        throw new Error('Transient ImageKit error');
+      }
+      return { deleted: true, fileId };
+    };
+
+    try {
+      await request(server)
+        .delete(`/posts/${postId}`)
+        .set('Authorization', `Bearer ${adaToken}`)
+        .expect(200);
+      assert.deepEqual(deletedFileIds.sort(), ['ik_del_1', 'ik_del_2']);
+    } finally {
+      mediaService.deleteMedia = originalDeleteMedia;
+    }
   });
 }

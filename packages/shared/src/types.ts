@@ -57,7 +57,9 @@ export interface AuthUserDto {
   phoneVerifiedAt: string | null;
   bio: string | null;
   avatarUrl: string | null;
+  avatarFileId?: string | null;
   coverImageUrl: string | null;
+  coverImageFileId?: string | null;
   followersCount: number;
   followingCount: number;
   postsCount?: number;
@@ -72,7 +74,9 @@ export interface PublicUserProfileDto {
   username: string;
   bio: string | null;
   avatarUrl: string | null;
+  avatarFileId?: string | null;
   coverImageUrl: string | null;
+  coverImageFileId?: string | null;
   followersCount: number;
   followingCount: number;
   postsCount: number;
@@ -132,6 +136,7 @@ export type PostMediaType = 'IMAGE' | 'VIDEO';
 export interface PostMediaDto {
   id: string;
   mediaUrl: string;
+  mediaFileId?: string | null;
   mediaType: PostMediaType;
   altText: string | null;
   position: number;
@@ -140,8 +145,10 @@ export interface PostMediaDto {
 
 export interface PostAttachmentDto {
   id: string;
+  fileId?: string | null;
   url: string;
   mimeType: string;
+  mediaType?: PostMediaType;
   width: number;
   height: number;
   altText: string | null;
@@ -149,22 +156,32 @@ export interface PostAttachmentDto {
   createdAt: string;
 }
 
-export interface UploadedPostMediaResult {
-  id: string;
-  url: string;
-  width: number;
-  height: number;
-  mimeType: string;
+export type MediaPurpose = 'avatar' | 'cover' | 'post';
+
+export interface MediaAuthResult {
+  token: string;
+  expire: number;
+  signature: string;
+  publicKey: string;
+  urlEndpoint: string;
+  folder: string;
+  fileName: string;
 }
 
-export interface PresignPostMediaResult {
-  attachmentId: string;
-  uploadUrl: string;
-  publicUrl: string;
-  headers: {
-    'Content-Type': string;
-  };
-  expiresIn: number;
+export interface ValidatedMediaResult {
+  id: string;
+  fileId: string;
+  url: string;
+  mimeType: string;
+  mediaType: PostMediaType;
+  fileSize: number;
+  width: number;
+  height: number;
+}
+
+export interface DeleteMediaResult {
+  deleted: boolean;
+  fileId: string;
 }
 
 export interface PostLinkPreviewDto {
@@ -256,6 +273,26 @@ export interface PostReplyDto {
 
 export interface PostRepliesResult {
   items: PostReplyDto[];
+  nextCursor: string | null;
+  hasMore: boolean;
+}
+
+export interface UserReplyItemDto {
+  id: string;
+  postId: string;
+  parentReplyId: string | null;
+  content: string;
+  createdAt: string;
+  author: PostAuthorDto;
+  post: {
+    id: string;
+    content: string;
+    author: PostAuthorDto;
+  };
+}
+
+export interface UserRepliesResult {
+  items: UserReplyItemDto[];
   nextCursor: string | null;
   hasMore: boolean;
 }
@@ -435,4 +472,38 @@ export interface PasswordResetRequestResult {
 export interface PasswordResetConfirmResult {
   reset: boolean;
   message: string;
+}
+
+export type SearchType = 'posts' | 'users' | 'tags';
+
+export interface SearchUserDto {
+  id: string;
+  fullName: string;
+  username: string;
+  bio: string | null;
+  avatarUrl: string | null;
+  isEmailVerified: boolean;
+  followersCount: number;
+  followingCount: number;
+  postsCount: number;
+  isFollowing: boolean;
+  isSelf: boolean;
+}
+
+export interface TrendingTagDto {
+  tag: string;
+  count: number;
+}
+
+export interface SearchResult {
+  type: SearchType;
+  query: string;
+  posts: PostDto[];
+  users: SearchUserDto[];
+  nextCursor: string | null;
+  hasMore: boolean;
+}
+
+export interface TrendingTagsResult {
+  items: TrendingTagDto[];
 }

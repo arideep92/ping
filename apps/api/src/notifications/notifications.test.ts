@@ -24,6 +24,7 @@ import { CryptoService } from '../auth/crypto.service';
 import { AllExceptionsFilter } from '../common/filters/all-exceptions.filter';
 import { EmailService } from '../email/email.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { NotificationsService } from './notifications.service';
 
 class NotificationsPrismaMock {
   users: User[] = [];
@@ -66,7 +67,9 @@ class NotificationsPrismaMock {
       phoneVerifiedAt: null,
       bio: null,
       avatarUrl: null,
+      avatarFileId: null,
       coverImageUrl: null,
+      coverImageFileId: null,
       followersCount: 0,
       followingCount: 0,
       postsCount: 0,
@@ -345,15 +348,33 @@ class NotificationsPrismaMock {
     findUnique: async (args: { where: { id: string } }): Promise<Notification | null> => {
       return this.notifications.find((n) => n.id === args.where.id) ?? null;
     },
+    findFirst: async (args: {
+      where: {
+        recipientId: string;
+        actorId: string;
+        type: NotificationType;
+        postId: string | null;
+      };
+    }): Promise<{ id: string } | null> => {
+      const found = this.notifications.find(
+        (n) =>
+          n.recipientId === args.where.recipientId &&
+          n.actorId === args.where.actorId &&
+          n.type === args.where.type &&
+          n.postId === args.where.postId,
+      );
+      return found ? { id: found.id } : null;
+    },
     update: async (args: {
       where: { id: string };
-      data: { isRead: boolean; readAt: Date };
-    }): Promise<Notification> => {
+      data: { isRead?: boolean; readAt?: Date | null; createdAt?: Date };
+      select?: Record<string, unknown>;
+    }): Promise<Record<string, unknown>> => {
       const idx = this.notifications.findIndex((n) => n.id === args.where.id);
       if (idx === -1) throw new Error('Not found');
       const updated = { ...this.notifications[idx]!, ...args.data };
       this.notifications[idx] = updated;
-      return { ...updated };
+      return args.select ? this.formatNotification(updated) : { ...updated };
     },
     updateMany: async (args: {
       where: { recipientId: string; isRead: boolean };
@@ -747,5 +768,107 @@ function runNotificationsTests(): void {
 
     bobSocket.close();
     adaSocket.close();
+  });
+
+  void test('NotificationsService deduplicates repeated like, repost, and follow toggles', async () => {
+    const notificationsService = app.get(NotificationsService);
+    const alice = prismaMock.seedUser({ username: 'alice_dedup' });
+    const bob = prismaMock.seedUser({ username: 'bob_dedup' });
+    const post = prismaMock.seedPost(bob.id, 'Deduplicate likes and reposts');
+
+    // Like -> unlike -> like again should keep a single LIKE notification row
+    await notificationsService.handleInteractionEvent({
+      type: 'POST_LIKED',
+      actorId: alice.id,
+      recipientId: bob.id,
+      postId: post.id,
+    });
+    await notificationsService.handleInteractionEvent({
+      type: 'POST_LIKED',
+      actorId: alice.id,
+      recipientId: bob.id,
+      postId: post.id,
+    });
+
+    // Repost twice should keep a single REPOST notification row
+    await notificationsService.handleInteractionEvent({
+      type: 'POST_REPOSTED',
+      actorId: alice.id,
+      recipientId: bob.id,
+      postId: post.id,
+    });
+    await notificationsService.handleInteractionEvent({
+      type: 'POST_REPOSTED',
+      actorId: alice.id,
+      recipientId: bob.id,
+      postId: post.id,
+    });
+
+    // Follow twice should keep a single FOLLOW notification row
+    await notificationsService.handleInteractionEvent({
+      type: 'USER_FOLLOWED',
+      actorId: alice.id,
+      recipientId: bob.id,
+    });
+    await notificationsService.handleInteractionEvent({
+      type: 'USER_FOLLOWED',
+      actorId: alice.id,
+      recipientId: bob.id,
+    });
+
+    const bobNotifs = prismaMock.notifications.filter((n) => n.recipientId === bob.id);
+    assert.equal(bobNotifs.length, 3);
+    assert.deepEqual(bobNotifs.map((n) => n.type).sort(), ['FOLLOW', 'LIKE', 'REPOST']);
+  });
+
+  void test('NotificationsService deduplicates repeated like, repost, and follow toggles', async () => {
+    const notificationsService = app.get(NotificationsService);
+    const alice = prismaMock.seedUser({ username: 'alice_dedup' });
+    const bob = prismaMock.seedUser({ username: 'bob_dedup' });
+    const post = prismaMock.seedPost(bob.id, 'Deduplicate likes and reposts');
+
+    // Like -> unlike -> like again should keep a single LIKE notification row
+    await notificationsService.handleInteractionEvent({
+      type: 'POST_LIKED',
+      actorId: alice.id,
+      recipientId: bob.id,
+      postId: post.id,
+    });
+    await notificationsService.handleInteractionEvent({
+      type: 'POST_LIKED',
+      actorId: alice.id,
+      recipientId: bob.id,
+      postId: post.id,
+    });
+
+    // Repost twice should keep a single REPOST notification row
+    await notificationsService.handleInteractionEvent({
+      type: 'POST_REPOSTED',
+      actorId: alice.id,
+      recipientId: bob.id,
+      postId: post.id,
+    });
+    await notificationsService.handleInteractionEvent({
+      type: 'POST_REPOSTED',
+      actorId: alice.id,
+      recipientId: bob.id,
+      postId: post.id,
+    });
+
+    // Follow twice should keep a single FOLLOW notification row
+    await notificationsService.handleInteractionEvent({
+      type: 'USER_FOLLOWED',
+      actorId: alice.id,
+      recipientId: bob.id,
+    });
+    await notificationsService.handleInteractionEvent({
+      type: 'USER_FOLLOWED',
+      actorId: alice.id,
+      recipientId: bob.id,
+    });
+
+    const bobNotifs = prismaMock.notifications.filter((n) => n.recipientId === bob.id);
+    assert.equal(bobNotifs.length, 3);
+    assert.deepEqual(bobNotifs.map((n) => n.type).sort(), ['FOLLOW', 'LIKE', 'REPOST']);
   });
 }

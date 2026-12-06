@@ -13,6 +13,7 @@ import { AuthService } from '../auth/auth.service';
 import type { AuthenticatedContext } from '../auth/auth.types';
 import { CurrentAuth } from '../auth/current-auth.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { RateLimit, RateLimitGuard } from '../common/rate-limit/rate-limit.guard';
 import { UsersService } from './users.service';
 
 @Controller('users')
@@ -30,7 +31,8 @@ export class UsersController {
   }
 
   @Patch('me')
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, RateLimitGuard)
+  @RateLimit({ keyPrefix: 'users:update-me', limit: 20, windowSeconds: 60 })
   async updateMe(
     @CurrentAuth() auth: AuthenticatedContext,
     @Body(new ZodValidationPipe(updateUserProfileSchema)) body: UpdateUserProfileInput,

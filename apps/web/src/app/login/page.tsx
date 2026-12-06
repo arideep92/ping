@@ -4,10 +4,11 @@ import { loginSchema } from '@ping/validation';
 import { AlertCircle, ArrowRight, Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { AuthShell } from '@/components/AuthShell';
 import { FormInput } from '@/components/FormInput';
 import { ApiClientError, authApi } from '@/lib/api';
+import { safeSetSessionStorage } from '@/lib/storage';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -17,9 +18,13 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [needsVerification, setNeedsVerification] = useState(false);
+  const submittingRef = useRef(false);
 
-  const handleSubmit = async (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (submittingRef.current || submitting) {
+      return;
+    }
     setErrorMsg(null);
     setNeedsVerification(false);
 
@@ -29,6 +34,7 @@ export default function LoginPage() {
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const res = await authApi.login(parsed.data);
@@ -38,18 +44,18 @@ export default function LoginPage() {
         setErrorMsg(error.message);
         if (error.code === 'ACCOUNT_NOT_VERIFIED') {
           setNeedsVerification(true);
+          if (identifier.includes('@')) {
+            safeSetSessionStorage('ping_pending_email', identifier.trim().toLowerCase());
+          }
         }
       } else {
         setErrorMsg('Unable to sign in right now. Please try again.');
       }
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
-
-  const verifyHref = identifier.includes('@')
-    ? `/verify-email?email=${encodeURIComponent(identifier.trim().toLowerCase())}`
-    : '/verify-email';
 
   return (
     <AuthShell
@@ -58,26 +64,31 @@ export default function LoginPage() {
       footer={
         <span>
           New to Ping?{' '}
-          <Link href="/register" className="font-medium text-[#1D9BF0] hover:underline">
+          <Link href="/register" className="font-medium text-[var(--accent)] hover:underline">
             Create an account
           </Link>
         </span>
       }
     >
-      <form onSubmit={handleSubmit} noValidate className="space-y-4">
+      <form method="post" onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-4">
         {errorMsg ? (
           <div
             role="alert"
-            className="space-y-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300"
+            className="space-y-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-500 dark:text-rose-300"
           >
             <div className="flex items-start gap-2.5">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-500 dark:text-rose-400" />
               <span>{errorMsg}</span>
             </div>
             {needsVerification ? (
               <Link
-                href={verifyHref}
-                className="inline-flex items-center gap-1 font-medium text-[#1D9BF0] hover:underline"
+                href="/verify-email"
+                onClick={() => {
+                  if (identifier.includes('@')) {
+                    safeSetSessionStorage('ping_pending_email', identifier.trim().toLowerCase());
+                  }
+                }}
+                className="inline-flex items-center gap-1 font-medium text-[var(--accent)] hover:underline"
               >
                 Verify your email now <ArrowRight className="h-3.5 w-3.5" />
               </Link>
@@ -98,7 +109,6 @@ export default function LoginPage() {
 
         <FormInput
           label="Password"
-          name="password"
           autoComplete="current-password"
           placeholder="Enter your password"
           allowPasswordToggle
@@ -109,7 +119,10 @@ export default function LoginPage() {
         />
 
         <div className="flex justify-end">
-          <Link href="/forgot-password" className="text-xs text-[#94A0B8] hover:text-[#1D9BF0]">
+          <Link
+            href="/forgot-password"
+            className="text-xs text-[var(--text-secondary)] hover:text-[var(--accent)]"
+          >
             Forgot password?
           </Link>
         </div>
@@ -117,7 +130,7 @@ export default function LoginPage() {
         <button
           type="submit"
           disabled={submitting}
-          className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1D9BF0] px-4 py-2.5 text-sm font-semibold text-white transition-all hover:bg-[#1A8CD8] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D9BF0] disabled:cursor-not-allowed disabled:opacity-60"
+          className="flex w-full items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-white transition-all hover:bg-[var(--accent-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-60"
         >
           {submitting ? (
             <>

@@ -4,16 +4,16 @@ import { AUTH_CONSTANTS } from '@ping/shared';
 import { verifyEmailSchema } from '@ping/validation';
 import { AlertCircle, CheckCircle2, Loader2, RefreshCw } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useState, type FormEvent } from 'react';
+import { useRouter } from 'next/navigation';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { AuthShell } from '@/components/AuthShell';
 import { FormInput } from '@/components/FormInput';
 import { OtpCodeInput } from '@/components/OtpCodeInput';
 import { ApiClientError, authApi } from '@/lib/api';
+import { safeGetSessionStorage, safeRemoveSessionStorage } from '@/lib/storage';
 
-function VerifyEmailContent() {
+export default function VerifyEmailPage() {
   const router = useRouter();
-  const searchParams = useSearchParams();
 
   const [email, setEmail] = useState('');
   const [otp, setOtp] = useState('');
@@ -22,16 +22,16 @@ function VerifyEmailContent() {
   const [resending, setResending] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  const submittingRef = useRef(false);
 
   useEffect(() => {
-    const queryEmail = searchParams.get('email');
-    const storedEmail = sessionStorage.getItem('ping_pending_email');
-    const resolved = (queryEmail || storedEmail || '').trim().toLowerCase();
+    const storedEmail = safeGetSessionStorage('ping_pending_email');
+    const resolved = (storedEmail || '').trim().toLowerCase();
     if (resolved) {
       setEmail(resolved);
       setCooldown(AUTH_CONSTANTS.OTP_RESEND_COOLDOWN_SECONDS);
     }
-  }, [searchParams]);
+  }, []);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -41,8 +41,11 @@ function VerifyEmailContent() {
     return () => clearInterval(timer);
   }, [cooldown]);
 
-  const handleVerify = async (e: FormEvent) => {
+  const handleVerify = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (submittingRef.current || submitting) {
+      return;
+    }
     setErrorMsg(null);
     setInfoMsg(null);
 
@@ -52,10 +55,11 @@ function VerifyEmailContent() {
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       await authApi.verifyEmail(parsed.data);
-      sessionStorage.removeItem('ping_pending_email');
+      safeRemoveSessionStorage('ping_pending_email');
       router.push('/profile-setup');
     } catch (error) {
       if (error instanceof ApiClientError) {
@@ -64,6 +68,7 @@ function VerifyEmailContent() {
         setErrorMsg('Unable to verify your email right now.');
       }
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -107,13 +112,13 @@ function VerifyEmailContent() {
       footer={
         <span>
           Already verified?{' '}
-          <Link href="/login" className="font-medium text-[#1D9BF0] hover:underline">
+          <Link href="/login" className="font-medium text-[var(--accent)] hover:underline">
             Sign in
           </Link>
         </span>
       }
     >
-      <form onSubmit={handleVerify} noValidate className="space-y-5">
+      <form method="post" onSubmit={(e) => void handleVerify(e)} noValidate className="space-y-5">
         {errorMsg ? (
           <div
             role="alert"
@@ -161,7 +166,7 @@ function VerifyEmailContent() {
         <button
           type="submit"
           disabled={submitting || otp.length < 6}
-          className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1D9BF0] px-4 py-2.5 text-sm font-semibold text-white transition-all hover:bg-[#1A8CD8] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D9BF0] disabled:cursor-not-allowed disabled:opacity-60"
+          className="flex w-full items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-white transition-all hover:bg-[var(--accent-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-60"
         >
           {submitting ? (
             <>
@@ -179,7 +184,7 @@ function VerifyEmailContent() {
             type="button"
             onClick={handleResend}
             disabled={resending || cooldown > 0}
-            className="inline-flex items-center gap-1.5 font-medium text-[#1D9BF0] transition-opacity hover:underline disabled:cursor-not-allowed disabled:text-[#66728A] disabled:no-underline"
+            className="inline-flex items-center gap-1.5 font-medium text-[var(--accent)] transition-opacity hover:underline disabled:cursor-not-allowed disabled:text-[var(--text-muted)] disabled:no-underline"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${resending ? 'animate-spin' : ''}`} />
             {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend code'}
@@ -187,19 +192,5 @@ function VerifyEmailContent() {
         </div>
       </form>
     </AuthShell>
-  );
-}
-
-export default function VerifyEmailPage() {
-  return (
-    <Suspense
-      fallback={
-        <div className="flex min-h-screen items-center justify-center bg-[#07080A] text-[#94A0B8]">
-          Loading verification...
-        </div>
-      }
-    >
-      <VerifyEmailContent />
-    </Suspense>
   );
 }

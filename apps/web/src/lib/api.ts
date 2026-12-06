@@ -6,6 +6,7 @@ import {
   ClearNotificationsResult,
   CreatePostResult,
   CreateReplyResult,
+  DeleteMediaResult,
   DeleteNotificationResult,
   DeletePostResult,
   DeleteReplyResult,
@@ -19,6 +20,8 @@ import {
   LogoutResult,
   MarkAllNotificationsReadResult,
   MarkNotificationReadResult,
+  MediaAuthResult,
+  MediaPurpose,
   MeResult,
   NotificationPreferencesResult,
   NotificationsListResult,
@@ -30,12 +33,16 @@ import {
   PostLikeResult,
   PostRepliesResult,
   PostRepostResult,
-  PresignPostMediaResult,
   PublicProfileResult,
   RegisterResult,
+  SearchResult,
+  SearchType,
   SendOtpResult,
+  TrendingTagsResult,
   UpdateProfileResult,
+  UserRepliesResult,
   UsernameAvailabilityResult,
+  ValidatedMediaResult,
   VerifyEmailResult,
 } from '@ping/shared';
 import type {
@@ -43,7 +50,6 @@ import type {
   CreatePostInput,
   CreateReplyInput,
   LoginInput,
-  PresignPostMediaInput,
   RegisterInput,
   RequestPasswordResetInput,
   SendOtpInput,
@@ -53,8 +59,34 @@ import type {
   VerifyEmailInput,
 } from '@ping/validation';
 
-export const API_BASE_URL =
-  process.env['NEXT_PUBLIC_API_URL']?.replace(/\/$/, '') || 'http://localhost:4000';
+const CONFIGURED_API_URL = process.env['NEXT_PUBLIC_API_URL']?.trim().replace(/\/$/, '') || '';
+
+export function getApiBaseUrl(): string {
+  if (typeof window !== 'undefined') {
+    const browserHost = window.location.hostname;
+    const isBrowserLocal = browserHost === 'localhost' || browserHost === '127.0.0.1';
+
+    if (!CONFIGURED_API_URL) {
+      return `${window.location.protocol}//${browserHost}:4000`;
+    }
+
+    try {
+      const parsed = new URL(CONFIGURED_API_URL);
+      const isConfiguredLocal = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+      if (isConfiguredLocal && !isBrowserLocal) {
+        const portPart = parsed.port ? `:${parsed.port}` : '';
+        return `${window.location.protocol}//${browserHost}${portPart}`;
+      }
+      return CONFIGURED_API_URL;
+    } catch {
+      return `${window.location.protocol}//${browserHost}:4000`;
+    }
+  }
+
+  return CONFIGURED_API_URL || 'http://localhost:4000';
+}
+
+export const API_BASE_URL = CONFIGURED_API_URL || 'http://localhost:4000';
 
 export class ApiClientError extends Error {
   readonly code: string;
@@ -72,7 +104,7 @@ export class ApiClientError extends Error {
 }
 
 async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const response = await fetch(`${getApiBaseUrl()}${path}`, {
     ...init,
     credentials: 'include',
     headers: {
@@ -244,70 +276,46 @@ export function resolveMediaUrl(url: string): string {
     return url;
   }
   const normalized = url.startsWith('/') ? url : `/${url}`;
-  return `${API_BASE_URL}${normalized}`;
+  return `${getApiBaseUrl()}${normalized}`;
 }
+
+export const mediaApi = {
+  getAuth: (payload: {
+    purpose: MediaPurpose;
+    mimeType: string;
+    fileName: string;
+    fileSize: number;
+  }) =>
+    apiFetch<MediaAuthResult>('/media/auth', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  validate: (payload: {
+    purpose: MediaPurpose;
+    fileId: string;
+    url: string;
+    mimeType: string;
+    fileSize: number;
+    width?: number;
+    height?: number;
+  }) =>
+    apiFetch<ValidatedMediaResult>('/media/validate', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  delete: (fileId: string) =>
+    apiFetch<DeleteMediaResult>(`/media/${encodeURIComponent(fileId)}`, {
+      method: 'DELETE',
+    }),
+};
 
 export const postsApi = {
   create: (payload: CreatePostInput) =>
     apiFetch<CreatePostResult>('/posts', {
       method: 'POST',
       body: JSON.stringify(payload),
-    }),
-
-  presignMedia: (payload: PresignPostMediaInput) =>
-    apiFetch<PresignPostMediaResult>('/posts/media/presign', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-
-  putToPresignedUrl: (
-    uploadUrl: string,
-    file: File,
-    headers: Record<string, string>,
-    onProgress?: (percent: number) => void,
-  ): Promise<void> =>
-    new Promise((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open('PUT', uploadUrl, true);
-      xhr.withCredentials = false;
-
-      for (const [key, value] of Object.entries(headers)) {
-        xhr.setRequestHeader(key, value);
-      }
-
-      xhr.upload.onprogress = (event) => {
-        if (event.lengthComputable && onProgress) {
-          onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));
-        }
-      };
-
-      xhr.onload = () => {
-        if (xhr.status >= 200 && xhr.status < 300) {
-          resolve();
-          return;
-        }
-        const message =
-          xhr.status === 403
-            ? 'Upload link expired. Please retry.'
-            : `Storage upload failed (${xhr.status}).`;
-        reject(
-          new ApiClientError(xhr.status || 500, {
-            code: ApiErrorCode.INTERNAL_ERROR,
-            message,
-          }),
-        );
-      };
-
-      xhr.onerror = () => {
-        reject(
-          new ApiClientError(0, {
-            code: ApiErrorCode.INTERNAL_ERROR,
-            message: 'Network error while uploading image to storage.',
-          }),
-        );
-      };
-
-      xhr.send(file);
     }),
 
   getLinkPreview: (url: string) =>
@@ -336,11 +344,22 @@ export const postsApi = {
       },
     ),
 
-  getFeed: (cursor?: string | null, limit = 20) =>
-    apiFetch<PostFeedResult>(`/feed?${buildPaginationQuery(cursor, limit)}`, {
+  getUserReplies: (username: string, cursor?: string | null, limit = 20) =>
+    apiFetch<UserRepliesResult>(
+      `/users/${encodeURIComponent(username)}/replies?${buildPaginationQuery(cursor, limit)}`,
+      {
+        method: 'GET',
+        cache: 'no-store',
+      },
+    ),
+
+  getFeed: (cursor?: string | null, limit = 20, mode: 'discover' | 'following' = 'discover') => {
+    const query = buildPaginationQuery(cursor, limit);
+    return apiFetch<PostFeedResult>(`/feed?${query}&mode=${mode}`, {
       method: 'GET',
       cache: 'no-store',
-    }),
+    });
+  },
 
   getReplies: (id: string, cursor?: string | null, limit = 20) =>
     apiFetch<PostRepliesResult>(
@@ -469,4 +488,29 @@ export const notificationsApi = {
       method: 'PATCH',
       body: JSON.stringify(payload),
     }),
+};
+
+export const searchApi = {
+  search: (params: { q: string; type?: SearchType; cursor?: string | null; limit?: number }) => {
+    const sp = new URLSearchParams();
+    sp.set('q', params.q);
+    if (params.type) sp.set('type', params.type);
+    if (params.cursor) sp.set('cursor', params.cursor);
+    sp.set('limit', String(params.limit ?? 20));
+    return apiFetch<SearchResult>(`/search?${sp.toString()}`, {
+      method: 'GET',
+      cache: 'no-store',
+    });
+  },
+
+  getTrendingTags: (params?: { prefix?: string; limit?: number }) => {
+    const sp = new URLSearchParams();
+    if (params?.prefix) sp.set('prefix', params.prefix);
+    if (params?.limit) sp.set('limit', String(params.limit));
+    const qs = sp.toString();
+    return apiFetch<TrendingTagsResult>(`/search/trending-tags${qs ? `?${qs}` : ''}`, {
+      method: 'GET',
+      cache: 'no-store',
+    });
+  },
 };

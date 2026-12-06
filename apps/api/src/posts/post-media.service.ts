@@ -2,15 +2,13 @@ import {
   Inject,
   Injectable,
   Logger,
+  Optional,
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
-import type { PresignPostMediaResult } from '@ping/shared';
-import type { PresignPostMediaInput } from '@ping/validation';
+import { MediaService } from '../media/media.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { StorageService } from '../storage/storage.service';
 
-const PRESIGN_EXPIRES_IN_SECONDS = 120;
 const STALE_PENDING_HOURS = 24;
 const CLEANUP_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
@@ -21,7 +19,7 @@ export class PostMediaService implements OnModuleInit, OnModuleDestroy {
 
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
-    @Inject(StorageService) private readonly storage: StorageService,
+    @Optional() @Inject(MediaService) private readonly mediaService?: MediaService,
   ) {}
 
   onModuleInit(): void {
@@ -40,46 +38,6 @@ export class PostMediaService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async presignPostMedia(
-    userId: string,
-    input: PresignPostMediaInput,
-  ): Promise<PresignPostMediaResult> {
-    const objectKey = this.storage.buildPostMediaKey(userId, input.mimeType);
-    const publicUrl = this.storage.getPublicUrl(objectKey);
-    const uploadUrl = await this.storage.createPresignedUploadUrl({
-      objectKey,
-      mimeType: input.mimeType,
-      fileSize: input.fileSize,
-      expiresIn: PRESIGN_EXPIRES_IN_SECONDS,
-    });
-
-    const attachment = await this.prisma.postAttachment.create({
-      data: {
-        uploaderId: userId,
-        status: 'PENDING',
-        objectKey,
-        url: publicUrl,
-        mimeType: input.mimeType,
-        width: input.width ?? 0,
-        height: input.height ?? 0,
-        position: 0,
-      },
-      select: {
-        id: true,
-      },
-    });
-
-    return {
-      attachmentId: attachment.id,
-      uploadUrl,
-      publicUrl,
-      headers: {
-        'Content-Type': input.mimeType,
-      },
-      expiresIn: PRESIGN_EXPIRES_IN_SECONDS,
-    };
-  }
-
   async cleanupStalePendingAttachments(
     olderThanMs = STALE_PENDING_HOURS * 60 * 60 * 1000,
   ): Promise<number> {
@@ -92,7 +50,8 @@ export class PostMediaService implements OnModuleInit, OnModuleDestroy {
       },
       select: {
         id: true,
-        objectKey: true,
+        uploaderId: true,
+        fileId: true,
       },
       take: 100,
     });
@@ -101,8 +60,12 @@ export class PostMediaService implements OnModuleInit, OnModuleDestroy {
       return 0;
     }
 
-    for (const item of stale) {
-      await this.storage.deleteObject(item.objectKey).catch(() => null);
+    if (this.mediaService) {
+      for (const item of stale) {
+        if (item.fileId && item.uploaderId) {
+          await this.mediaService.deleteMedia(item.uploaderId, item.fileId).catch(() => null);
+        }
+      }
     }
 
     const result = await this.prisma.postAttachment.deleteMany({

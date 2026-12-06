@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { getOptimizedImageUrl } from '@/lib/imagekit';
 
 interface ProfileAvatarProps {
   fullName: string;
@@ -44,16 +45,21 @@ export function ProfileAvatar({
           : 'h-16 w-16 text-lg';
 
   const showImage = Boolean(avatarUrl && !imageError);
+  const targetWidth = size === 'sm' ? 72 : size === 'md' ? 88 : size === 'xl' ? 224 : 128;
+  const optimizedSrc = avatarUrl
+    ? getOptimizedImageUrl(avatarUrl, { width: targetWidth, height: targetWidth, quality: 80 })
+    : null;
 
   return (
     <div
       className={`relative shrink-0 overflow-hidden rounded-full border-2 border-[var(--bg-surface)] bg-[var(--bg-elevated)] ring-1 ring-[var(--border-subtle)] ${sizeClass} ${className}`}
     >
-      {showImage ? (
+      {showImage && optimizedSrc ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          src={avatarUrl!}
+          src={optimizedSrc}
           alt={`${fullName} (@${username})`}
+          loading="lazy"
           onError={() => setImageError(true)}
           className="h-full w-full object-cover"
         />

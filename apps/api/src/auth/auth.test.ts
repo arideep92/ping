@@ -9,6 +9,7 @@ import 'reflect-metadata';
 import request from 'supertest';
 import { AppModule } from '../app.module';
 import { AllExceptionsFilter } from '../common/filters/all-exceptions.filter';
+import { isOriginAllowed, loadAppConfig } from '../config/env';
 import { EmailService, type SendOtpEmailParams } from '../email/email.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthController } from './auth.controller';
@@ -78,7 +79,9 @@ class InMemoryPrismaMock {
         phoneVerifiedAt: null,
         bio: null,
         avatarUrl: null,
+        avatarFileId: null,
         coverImageUrl: null,
+        coverImageFileId: null,
         followersCount: 0,
         followingCount: 0,
         postsCount: 0,
@@ -633,5 +636,28 @@ function describeOrRun(): void {
         Reflect.defineMetadata('design:paramtypes', savedGuardMeta, AuthGuard);
       }
     }
+  });
+
+  void test('isOriginAllowed permits LAN IPs in development while enforcing strict allowlist in production', () => {
+    const devConfig = {
+      ...loadAppConfig(),
+      nodeEnv: 'development',
+      allowedOrigins: ['http://localhost:3000'],
+    };
+
+    assert.equal(isOriginAllowed('http://localhost:3000', devConfig), true);
+    assert.equal(isOriginAllowed('http://192.168.1.42:3000', devConfig), true);
+    assert.equal(isOriginAllowed('http://10.0.0.15:3000', devConfig), true);
+    assert.equal(isOriginAllowed('http://172.16.4.20:3000', devConfig), true);
+    assert.equal(isOriginAllowed('https://evil.example.com', devConfig), false);
+
+    const prodConfig = {
+      ...devConfig,
+      nodeEnv: 'production',
+      allowedOrigins: ['https://ping.app'],
+    };
+    assert.equal(isOriginAllowed('https://ping.app', prodConfig), true);
+    assert.equal(isOriginAllowed('http://192.168.1.42:3000', prodConfig), false);
+    assert.equal(isOriginAllowed('http://localhost:3000', prodConfig), false);
   });
 }

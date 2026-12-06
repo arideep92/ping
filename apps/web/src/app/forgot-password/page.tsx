@@ -4,7 +4,7 @@ import { confirmPasswordResetSchema, requestPasswordResetSchema } from '@ping/va
 import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { AuthShell } from '@/components/AuthShell';
 import { FormInput } from '@/components/FormInput';
 import { OtpCodeInput } from '@/components/OtpCodeInput';
@@ -19,9 +19,13 @@ export default function ForgotPasswordPage() {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  const submittingRef = useRef(false);
 
-  const handleRequest = async (e: FormEvent) => {
+  const handleRequest = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (submittingRef.current || submitting) {
+      return;
+    }
     setErrorMsg(null);
     setInfoMsg(null);
 
@@ -31,6 +35,7 @@ export default function ForgotPasswordPage() {
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const res = await authApi.requestPasswordReset(parsed.data);
@@ -40,12 +45,16 @@ export default function ForgotPasswordPage() {
     } catch (error) {
       setErrorMsg(error instanceof ApiClientError ? error.message : 'Unable to send reset code.');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
 
-  const handleConfirm = async (e: FormEvent) => {
+  const handleConfirm = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (submittingRef.current || submitting) {
+      return;
+    }
     setErrorMsg(null);
     setInfoMsg(null);
 
@@ -55,6 +64,7 @@ export default function ForgotPasswordPage() {
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       await authApi.confirmPasswordReset(parsed.data);
@@ -62,6 +72,7 @@ export default function ForgotPasswordPage() {
     } catch (error) {
       setErrorMsg(error instanceof ApiClientError ? error.message : 'Unable to reset password.');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -79,7 +90,7 @@ export default function ForgotPasswordPage() {
       footer={
         <span>
           Remembered your password?{' '}
-          <Link href="/login" className="font-medium text-[#1D9BF0] hover:underline">
+          <Link href="/login" className="font-medium text-[var(--accent)] hover:underline">
             Sign in
           </Link>
         </span>
@@ -106,7 +117,12 @@ export default function ForgotPasswordPage() {
       ) : null}
 
       {step === 'request' ? (
-        <form onSubmit={handleRequest} noValidate className="space-y-4">
+        <form
+          method="post"
+          onSubmit={(e) => void handleRequest(e)}
+          noValidate
+          className="space-y-4"
+        >
           <FormInput
             label="Email address"
             type="email"
@@ -120,14 +136,19 @@ export default function ForgotPasswordPage() {
           <button
             type="submit"
             disabled={submitting}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1D9BF0] px-4 py-2.5 text-sm font-semibold text-white transition-all hover:bg-[#1A8CD8] disabled:opacity-60"
+            className="flex w-full items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-white transition-all hover:bg-[var(--accent-hover)] disabled:opacity-60"
           >
             {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
             Send recovery code
           </button>
         </form>
       ) : (
-        <form onSubmit={handleConfirm} noValidate className="space-y-4">
+        <form
+          method="post"
+          onSubmit={(e) => void handleConfirm(e)}
+          noValidate
+          className="space-y-4"
+        >
           <div className="space-y-2">
             <label className="block text-xs font-medium uppercase tracking-wider text-[#94A0B8]">
               Recovery code
@@ -149,7 +170,7 @@ export default function ForgotPasswordPage() {
           <button
             type="submit"
             disabled={submitting}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1D9BF0] px-4 py-2.5 text-sm font-semibold text-white transition-all hover:bg-[#1A8CD8] disabled:opacity-60"
+            className="flex w-full items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-white transition-all hover:bg-[var(--accent-hover)] disabled:opacity-60"
           >
             {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
             Update password

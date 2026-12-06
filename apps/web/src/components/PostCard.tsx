@@ -18,9 +18,11 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ProfileAvatar } from './ProfileAvatar';
+import { RichPostText } from './RichPostText';
 import { useToast } from './ToastProvider';
 import { ApiClientError, interactionsApi, postsApi, resolveMediaUrl } from '@/lib/api';
 import { formatRelativeTime } from '@/lib/date';
+import { getOptimizedImageUrl } from '@/lib/imagekit';
 
 interface PostCardProps {
   post: PostDto;
@@ -58,11 +60,13 @@ export function PostCard({ post, onDeleted, onBookmarkRemoved }: PostCardProps) 
       ? post.attachments.map((att) => ({
           id: att.id,
           url: resolveMediaUrl(att.url),
+          mediaType: att.mediaType ?? 'IMAGE',
           altText: att.altText,
         }))
       : post.media.map((m) => ({
           id: m.id,
           url: resolveMediaUrl(m.mediaUrl),
+          mediaType: m.mediaType,
           altText: m.altText,
         }));
 
@@ -336,11 +340,20 @@ export function PostCard({ post, onDeleted, onBookmarkRemoved }: PostCardProps) 
             ) : null}
           </div>
 
-          <Link href={`/post/${post.id}`} className="block">
-            <p className="mt-1.5 whitespace-pre-wrap break-words text-[15px] leading-[1.58] text-[var(--text-primary)]">
-              {post.content}
-            </p>
-          </Link>
+          <div
+            role="link"
+            tabIndex={0}
+            onClick={() => router.push(`/post/${post.id}`)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                router.push(`/post/${post.id}`);
+              }
+            }}
+            className="mt-1.5 block cursor-pointer focus:outline-none"
+          >
+            <RichPostText text={post.content} />
+          </div>
 
           {galleryImages.length > 0 ? (
             <div
@@ -364,7 +377,21 @@ export function PostCard({ post, onDeleted, onBookmarkRemoved }: PostCardProps) 
                           : 'aspect-[16/10] w-full'
                         : 'aspect-[16/10] w-full';
 
-                return (
+                return img.mediaType === 'VIDEO' ? (
+                  <div
+                    key={img.id}
+                    onClick={(e) => e.stopPropagation()}
+                    className={`relative overflow-hidden bg-black ${tileClass}`}
+                  >
+                    <video
+                      src={img.url}
+                      controls
+                      preload="metadata"
+                      playsInline
+                      className="h-full max-h-[420px] w-full object-contain"
+                    />
+                  </div>
+                ) : (
                   <button
                     key={img.id}
                     type="button"
@@ -380,8 +407,9 @@ export function PostCard({ post, onDeleted, onBookmarkRemoved }: PostCardProps) 
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
-                      src={img.url}
+                      src={getOptimizedImageUrl(img.url, { width: 960, quality: 82 })}
                       alt={img.altText ?? 'Post attachment'}
+                      loading="lazy"
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
                     />
                     {img.altText ? (

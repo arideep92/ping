@@ -1,15 +1,20 @@
 import { AUTH_CONSTANTS } from '@ping/shared';
 
-export type StorageProviderType = 's3' | 'r2';
+export interface ImageKitConfig {
+  publicKey: string;
+  privateKey: string;
+  urlEndpoint: string;
+  isConfigured: boolean;
+}
 
-export interface StorageConfig {
-  provider: StorageProviderType;
-  bucket: string;
-  region: string;
-  endpoint?: string;
-  accessKeyId: string;
-  secretAccessKey: string;
-  publicBaseUrl: string;
+export interface SmtpConfig {
+  host: string;
+  port: number;
+  secure: boolean;
+  user: string;
+  pass: string;
+  from: string;
+  isConfigured: boolean;
 }
 
 export interface AppConfig {
@@ -21,9 +26,9 @@ export interface AppConfig {
   otpSecret: string;
   sessionTtlDays: number;
   cookieSecure: boolean;
-  resendApiKey: string | undefined;
-  resendFromEmail: string;
-  storage: StorageConfig;
+  redisUrl: string;
+  smtp: SmtpConfig;
+  imagekit: ImageKitConfig;
 }
 
 function getRequiredSecret(envKey: string, devFallback: string, nodeEnv: string): string {
@@ -37,57 +42,116 @@ function getRequiredSecret(envKey: string, devFallback: string, nodeEnv: string)
   return devFallback;
 }
 
-function getStorageVar(envKey: string, devFallback: string, nodeEnv: string): string {
-  const value = process.env[envKey]?.trim();
-  if (value) {
-    return value;
+export function loadImageKitConfig(
+  env: Record<string, string | undefined> = process.env,
+): ImageKitConfig {
+  const nodeEnv = env['NODE_ENV'] ?? 'development';
+  const publicKey = env['IMAGEKIT_PUBLIC_KEY']?.trim() ?? '';
+  const privateKey = env['IMAGEKIT_PRIVATE_KEY']?.trim() ?? '';
+  const rawEndpoint = env['IMAGEKIT_URL_ENDPOINT']?.trim() ?? '';
+
+  if (rawEndpoint) {
+    let parsed: URL;
+    try {
+      parsed = new URL(rawEndpoint);
+    } catch {
+      throw new Error('Invalid IMAGEKIT_URL_ENDPOINT: must be a valid http(s) URL');
+    }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      throw new Error('Invalid IMAGEKIT_URL_ENDPOINT: must use http:// or https://');
+    }
   }
-  if (nodeEnv === 'production') {
-    throw new Error(`Missing required storage environment variable: ${envKey}`);
+
+  const hasAny = Boolean(publicKey || privateKey || rawEndpoint);
+  const hasAll = Boolean(publicKey && privateKey && rawEndpoint);
+
+  if (nodeEnv === 'production' && !hasAll) {
+    throw new Error(
+      'Missing required ImageKit environment variables: IMAGEKIT_PUBLIC_KEY, IMAGEKIT_PRIVATE_KEY, IMAGEKIT_URL_ENDPOINT',
+    );
   }
-  return devFallback;
-}
 
-export function loadStorageConfig(): StorageConfig {
-  const nodeEnv = process.env['NODE_ENV'] ?? 'development';
-  const r2AccountId = process.env['R2_ACCOUNT_ID']?.trim();
-  const explicitProvider = process.env['STORAGE_PROVIDER']?.trim().toLowerCase();
-
-  const provider: StorageProviderType =
-    explicitProvider === 'r2' || (!explicitProvider && Boolean(r2AccountId)) ? 'r2' : 's3';
-
-  const bucket = getStorageVar('STORAGE_BUCKET', 'ping-dev-media', nodeEnv);
-  const region =
-    process.env['STORAGE_REGION']?.trim() || (provider === 'r2' ? 'auto' : 'us-east-1');
-
-  const explicitEndpoint = process.env['STORAGE_ENDPOINT']?.trim();
-  const endpoint =
-    explicitEndpoint ||
-    (provider === 'r2' && r2AccountId
-      ? `https://${r2AccountId}.r2.cloudflarestorage.com`
-      : undefined);
-
-  const accessKeyId = getStorageVar('STORAGE_ACCESS_KEY_ID', 'ping-dev-access-key', nodeEnv);
-  const secretAccessKey = getStorageVar(
-    'STORAGE_SECRET_ACCESS_KEY',
-    'ping-dev-secret-key',
-    nodeEnv,
-  );
-  const publicBaseUrl = getStorageVar(
-    'STORAGE_PUBLIC_BASE_URL',
-    'https://media.ping.local',
-    nodeEnv,
-  ).replace(/\/+$/, '');
+  if (hasAny && !hasAll) {
+    throw new Error(
+      'Incomplete ImageKit configuration: IMAGEKIT_PUBLIC_KEY, IMAGEKIT_PRIVATE_KEY, and IMAGEKIT_URL_ENDPOINT must all be set together',
+    );
+  }
 
   return {
-    provider,
-    bucket,
-    region,
-    endpoint,
-    accessKeyId,
-    secretAccessKey,
-    publicBaseUrl,
+    publicKey,
+    privateKey,
+    urlEndpoint: rawEndpoint.replace(/\/+$/, ''),
+    isConfigured: hasAll,
   };
+}
+
+export function loadSmtpConfig(env: Record<string, string | undefined> = process.env): SmtpConfig {
+  const nodeEnv = env['NODE_ENV'] ?? 'development';
+  const host = env['SMTP_HOST']?.trim() || 'smtp.gmail.com';
+  const rawPort = env['SMTP_PORT']?.trim() || '587';
+  const port = Number(rawPort);
+
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error(`Invalid SMTP_PORT "${rawPort}": must be an integer between 1 and 65535`);
+  }
+
+  const rawSecure = env['SMTP_SECURE']?.trim().toLowerCase();
+  const secure = rawSecure === 'true' ? true : rawSecure === 'false' || !rawSecure ? false : false;
+  if (rawSecure && rawSecure !== 'true' && rawSecure !== 'false') {
+    throw new Error(`Invalid SMTP_SECURE "${rawSecure}": must be "true" or "false"`);
+  }
+
+  const user = env['SMTP_USER']?.trim() ?? '';
+  const pass = env['SMTP_PASS']?.trim() ?? '';
+  const from = env['SMTP_FROM']?.trim() || (user ? `Ping <${user}>` : 'Ping <noreply@ping.app>');
+
+  if ((user && !pass) || (!user && pass)) {
+    throw new Error(
+      'Incomplete SMTP configuration: both SMTP_USER and SMTP_PASS must be provided together',
+    );
+  }
+
+  const isConfigured = Boolean(host && user && pass);
+  if (nodeEnv === 'production' && !isConfigured) {
+    throw new Error(
+      'Missing required SMTP environment variables in production: SMTP_USER and SMTP_PASS',
+    );
+  }
+
+  return {
+    host,
+    port,
+    secure,
+    user,
+    pass,
+    from,
+    isConfigured,
+  };
+}
+
+const PRIVATE_LAN_HOST_REGEX =
+  /^(localhost|127\.0\.0\.1|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})$/i;
+
+export function isOriginAllowed(origin: string | undefined, config: AppConfig): boolean {
+  if (!origin) {
+    return true;
+  }
+  if (config.allowedOrigins.includes(origin)) {
+    return true;
+  }
+  if (config.nodeEnv === 'production') {
+    return false;
+  }
+
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return false;
+    }
+    return PRIVATE_LAN_HOST_REGEX.test(parsed.hostname);
+  } catch {
+    return false;
+  }
 }
 
 export function loadAppConfig(): AppConfig {
@@ -124,8 +188,8 @@ export function loadAppConfig(): AppConfig {
     ),
     sessionTtlDays: Number.isFinite(sessionTtlDays) && sessionTtlDays > 0 ? sessionTtlDays : 30,
     cookieSecure,
-    resendApiKey: process.env['RESEND_API_KEY']?.trim() || undefined,
-    resendFromEmail: process.env['RESEND_FROM_EMAIL']?.trim() || 'Ping <onboarding@resend.dev>',
-    storage: loadStorageConfig(),
+    redisUrl: process.env['REDIS_URL']?.trim() ?? '',
+    smtp: loadSmtpConfig(),
+    imagekit: loadImageKitConfig(),
   };
 }

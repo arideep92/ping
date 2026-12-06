@@ -5,12 +5,15 @@ import {
   type AuthUserDto,
   type LinkPreviewMetadata,
   type PostDto,
+  type SearchUserDto,
+  type TrendingTagDto,
 } from '@ping/shared';
 import { createPostSchema } from '@ping/validation';
 import { AlertCircle, ExternalLink, Image as ImageIcon, Loader2, RotateCw, X } from 'lucide-react';
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ClipboardEvent,
@@ -20,7 +23,8 @@ import {
 } from 'react';
 import { ProfileAvatar } from './ProfileAvatar';
 import { useToast } from './ToastProvider';
-import { ApiClientError, postsApi, resolveMediaUrl } from '@/lib/api';
+import { ApiClientError, mediaApi, postsApi, resolveMediaUrl, searchApi } from '@/lib/api';
+import { uploadFileToImageKit, validateClientMediaFile } from '@/lib/imagekit';
 
 interface PostComposerProps {
   user: AuthUserDto;
@@ -33,43 +37,21 @@ interface ComposerImageItem {
   localId: string;
   file: File;
   previewUrl: string;
+  mediaType: 'IMAGE' | 'VIDEO';
   status: 'uploading' | 'ready' | 'error';
   progress: number;
   attachmentId?: string;
+  fileId?: string;
   uploadedUrl?: string;
   altText: string;
   error?: string;
 }
 
-type AllowedImageMime = 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif';
-
 const RING_RADIUS = 10;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 const UPLOAD_RING_RADIUS = 16;
 const UPLOAD_RING_CIRCUMFERENCE = 2 * Math.PI * UPLOAD_RING_RADIUS;
-const ALLOWED_MIME_TYPES = new Set<AllowedImageMime>([
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/gif',
-]);
 const URL_DETECT_REGEX = /https:\/\/[^\s<>()]+/i;
-
-async function readImageDimensions(
-  file: File,
-): Promise<{ width: number; height: number } | undefined> {
-  try {
-    if (typeof createImageBitmap === 'function') {
-      const bitmap = await createImageBitmap(file);
-      const dims = { width: bitmap.width, height: bitmap.height };
-      bitmap.close();
-      return dims.width > 0 && dims.height > 0 ? dims : undefined;
-    }
-  } catch {
-    return undefined;
-  }
-  return undefined;
-}
 
 function extractFirstHttpsUrl(text: string): string | null {
   const match = text.match(URL_DETECT_REGEX);
@@ -83,6 +65,29 @@ function extractFirstHttpsUrl(text: string): string | null {
   }
 }
 
+interface ActiveToken {
+  kind: 'hashtag' | 'mention';
+  prefix: string;
+  start: number;
+  end: number;
+}
+
+function detectActiveToken(text: string, cursorPos: number): ActiveToken | null {
+  const before = text.slice(0, cursorPos);
+  const match = before.match(/(?:^|[^a-zA-Z0-9_])([#@])([a-zA-Z0-9_]{0,30})$/);
+  if (!match) return null;
+  const trigger = match[1];
+  const prefix = match[2] ?? '';
+  const tokenText = `${trigger}${prefix}`;
+  const start = before.length - tokenText.length;
+  return {
+    kind: trigger === '#' ? 'hashtag' : 'mention',
+    prefix,
+    start,
+    end: cursorPos,
+  };
+}
+
 export function PostComposer({
   user,
   onCreated,
@@ -94,6 +99,9 @@ export function PostComposer({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [content, setContent] = useState('');
+  const [cursorPos, setCursorPos] = useState(0);
+  const [tagSuggestions, setTagSuggestions] = useState<TrendingTagDto[]>([]);
+  const [userSuggestions, setUserSuggestions] = useState<SearchUserDto[]>([]);
   const [images, setImages] = useState<ComposerImageItem[]>([]);
   const [editingAltId, setEditingAltId] = useState<string | null>(null);
   const [draggingOver, setDraggingOver] = useState(false);
@@ -105,6 +113,60 @@ export function PostComposer({
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const activeToken = useMemo(() => detectActiveToken(content, cursorPos), [content, cursorPos]);
+
+  useEffect(() => {
+    if (!activeToken) {
+      setTagSuggestions([]);
+      setUserSuggestions([]);
+      return;
+    }
+
+    let active = true;
+    const timer = setTimeout(() => {
+      if (activeToken.kind === 'hashtag') {
+        searchApi
+          .getTrendingTags({ prefix: activeToken.prefix || undefined, limit: 6 })
+          .then((res) => {
+            if (active) {
+              setTagSuggestions(res.items);
+              setUserSuggestions([]);
+            }
+          })
+          .catch(() => null);
+      } else {
+        searchApi
+          .search({ q: activeToken.prefix, type: 'users', limit: 6 })
+          .then((res) => {
+            if (active) {
+              setUserSuggestions(res.users);
+              setTagSuggestions([]);
+            }
+          })
+          .catch(() => null);
+      }
+    }, 180);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [activeToken]);
+
+  const applySuggestion = (replacement: string) => {
+    if (!activeToken) return;
+    const next = `${content.slice(0, activeToken.start)}${replacement} ${content.slice(activeToken.end)}`;
+    const nextPos = activeToken.start + replacement.length + 1;
+    setContent(next);
+    setCursorPos(nextPos);
+    setTagSuggestions([]);
+    setUserSuggestions([]);
+    requestAnimationFrame(() => {
+      textareaRef.current?.focus();
+      textareaRef.current?.setSelectionRange(nextPos, nextPos);
+    });
+  };
 
   useEffect(() => {
     if (autoFocus) {
@@ -177,7 +239,6 @@ export function PostComposer({
 
   const uploadSingleImage = useCallback(
     async (localId: string, file: File) => {
-      const mimeType = file.type.toLowerCase() as AllowedImageMime;
       setImages((prev) =>
         prev.map((item) =>
           item.localId === localId
@@ -187,14 +248,7 @@ export function PostComposer({
       );
 
       try {
-        const dims = await readImageDimensions(file);
-        const presign = await postsApi.presignMedia({
-          mimeType,
-          fileSize: file.size,
-          ...(dims ? { width: dims.width, height: dims.height } : {}),
-        });
-
-        await postsApi.putToPresignedUrl(presign.uploadUrl, file, presign.headers, (pct) => {
+        const validated = await uploadFileToImageKit(file, 'post', (pct) => {
           setImages((prev) =>
             prev.map((item) => (item.localId === localId ? { ...item, progress: pct } : item)),
           );
@@ -207,21 +261,25 @@ export function PostComposer({
                   ...item,
                   status: 'ready',
                   progress: 100,
-                  attachmentId: presign.attachmentId,
-                  uploadedUrl: resolveMediaUrl(presign.publicUrl),
+                  attachmentId: validated.id,
+                  fileId: validated.fileId,
+                  uploadedUrl: resolveMediaUrl(validated.url),
                   error: undefined,
                 }
               : item,
           ),
         );
       } catch (error) {
-        const msg = error instanceof ApiClientError ? error.message : 'Upload failed.';
+        const msg =
+          error instanceof ApiClientError || error instanceof Error
+            ? error.message
+            : 'Upload failed.';
         setImages((prev) =>
           prev.map((item) =>
             item.localId === localId ? { ...item, status: 'error', error: msg } : item,
           ),
         );
-        pushToast({ variant: 'error', title: 'Image upload failed', description: msg });
+        pushToast({ variant: 'error', title: 'Media upload failed', description: msg });
       }
     },
     [pushToast],
@@ -236,7 +294,7 @@ export function PostComposer({
       if (availableSlots <= 0) {
         pushToast({
           variant: 'error',
-          title: `Maximum ${AUTH_CONSTANTS.POST_MAX_MEDIA} images allowed`,
+          title: `Maximum ${AUTH_CONSTANTS.POST_MAX_MEDIA} attachments allowed`,
         });
         return;
       }
@@ -245,26 +303,17 @@ export function PostComposer({
       if (files.length > availableSlots) {
         pushToast({
           variant: 'info',
-          title: `Only the first ${availableSlots} image${availableSlots === 1 ? '' : 's'} added`,
+          title: `Only the first ${availableSlots} file${availableSlots === 1 ? '' : 's'} added`,
         });
       }
 
       for (const file of selected) {
-        const mimeType = file.type.toLowerCase() as AllowedImageMime;
-        if (!ALLOWED_MIME_TYPES.has(mimeType)) {
+        const check = validateClientMediaFile(file, 'post');
+        if (!check.ok) {
           pushToast({
             variant: 'error',
-            title: 'Unsupported file type',
-            description: `${file.name}: use JPEG, PNG, WebP, or GIF.`,
-          });
-          continue;
-        }
-
-        if (file.size > AUTH_CONSTANTS.POST_MEDIA_MAX_BYTES) {
-          pushToast({
-            variant: 'error',
-            title: 'File too large',
-            description: `${file.name} exceeds the 5 MB limit.`,
+            title: 'Invalid media file',
+            description: `${file.name}: ${check.message}`,
           });
           continue;
         }
@@ -278,6 +327,7 @@ export function PostComposer({
             localId,
             file,
             previewUrl,
+            mediaType: check.isVideo ? 'VIDEO' : 'IMAGE',
             status: 'uploading',
             progress: 5,
             altText: '',
@@ -291,10 +341,14 @@ export function PostComposer({
   );
 
   const handleRemoveImage = (localId: string) => {
+    const target = images.find((item) => item.localId === localId);
+    if (target?.fileId) {
+      void mediaApi.delete(target.fileId).catch(() => null);
+    }
     setImages((prev) => {
-      const target = prev.find((item) => item.localId === localId);
-      if (target?.previewUrl.startsWith('blob:')) {
-        URL.revokeObjectURL(target.previewUrl);
+      const found = prev.find((item) => item.localId === localId);
+      if (found?.previewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(found.previewUrl);
       }
       return prev.filter((item) => item.localId !== localId);
     });
@@ -447,8 +501,11 @@ export function PostComposer({
             value={content}
             onChange={(e) => {
               setContent(e.target.value);
+              setCursorPos(e.target.selectionEnd ?? e.target.value.length);
               adjustHeight();
             }}
+            onClick={(e) => setCursorPos(e.currentTarget.selectionEnd ?? content.length)}
+            onKeyUp={(e) => setCursorPos(e.currentTarget.selectionEnd ?? content.length)}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
             placeholder={placeholder}
@@ -457,6 +514,34 @@ export function PostComposer({
             aria-label="Compose a ping"
             className="w-full resize-none bg-transparent text-[15px] leading-[1.6] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none disabled:opacity-60"
           />
+
+          {(tagSuggestions.length > 0 || userSuggestions.length > 0) && activeToken ? (
+            <div className="mt-2 flex flex-wrap gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
+              {tagSuggestions.map((item) => (
+                <button
+                  key={item.tag}
+                  type="button"
+                  onClick={() => applySuggestion(`#${item.tag}`)}
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-semibold text-sky-600 transition-colors hover:border-sky-500/40 dark:text-sky-400"
+                >
+                  <span>#{item.tag}</span>
+                  <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                    {item.count}
+                  </span>
+                </button>
+              ))}
+              {userSuggestions.map((u) => (
+                <button
+                  key={u.id}
+                  type="button"
+                  onClick={() => applySuggestion(`@${u.username}`)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-semibold text-purple-600 transition-colors hover:border-purple-500/40 dark:text-purple-400"
+                >
+                  <span>@{u.username}</span>
+                </button>
+              ))}
+            </div>
+          ) : null}
 
           {/* Attached images thumbnail grid */}
           {images.length > 0 ? (
@@ -469,14 +554,26 @@ export function PostComposer({
                     key={item.localId}
                     className="group relative aspect-square overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]"
                   >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={item.uploadedUrl ?? item.previewUrl}
-                      alt={item.altText || 'Attachment preview'}
-                      className={`h-full w-full object-cover transition-opacity ${
-                        item.status === 'uploading' ? 'opacity-45' : 'opacity-100'
-                      }`}
-                    />
+                    {item.mediaType === 'VIDEO' ? (
+                      <video
+                        src={item.uploadedUrl ?? item.previewUrl}
+                        muted
+                        playsInline
+                        preload="metadata"
+                        className={`h-full w-full object-cover transition-opacity ${
+                          item.status === 'uploading' ? 'opacity-45' : 'opacity-100'
+                        }`}
+                      />
+                    ) : (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={item.uploadedUrl ?? item.previewUrl}
+                        alt={item.altText || 'Attachment preview'}
+                        className={`h-full w-full object-cover transition-opacity ${
+                          item.status === 'uploading' ? 'opacity-45' : 'opacity-100'
+                        }`}
+                      />
+                    )}
 
                     {item.status === 'uploading' ? (
                       <div className="absolute inset-0 flex items-center justify-center bg-black/35">
@@ -647,7 +744,7 @@ export function PostComposer({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/jpeg,image/png,image/webp,image/gif"
+                accept="image/jpeg,image/png,image/webp,image/avif,video/mp4,video/webm"
                 multiple
                 className="hidden"
                 onChange={(e) => {

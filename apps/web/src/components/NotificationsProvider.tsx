@@ -17,7 +17,7 @@ import {
 } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { useToast } from './ToastProvider';
-import { API_BASE_URL, notificationsApi } from '@/lib/api';
+import { getApiBaseUrl, notificationsApi } from '@/lib/api';
 
 export type NotificationSocketEvent =
   | { type: 'new'; notification: NotificationDto; unreadCount: number }
@@ -36,7 +36,13 @@ interface NotificationsContextValue {
   subscribe: (listener: Listener) => () => void;
 }
 
-const PUBLIC_AUTH_PATHS = new Set(['/login', '/register', '/verify-email', '/forgot-password']);
+const PUBLIC_AUTH_PATHS = new Set([
+  '/',
+  '/login',
+  '/register',
+  '/verify-email',
+  '/forgot-password',
+]);
 
 const NotificationsContext = createContext<NotificationsContextValue>({
   unreadCount: 0,
@@ -127,7 +133,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      const socket = io(`${API_BASE_URL}/notifications`, {
+      const socket = io(`${getApiBaseUrl()}/notifications`, {
         withCredentials: true,
         transports: ['websocket', 'polling'],
         reconnection: true,

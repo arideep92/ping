@@ -7,7 +7,7 @@ import type { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
-import { loadAppConfig } from './config/env';
+import { isOriginAllowed, loadAppConfig } from './config/env';
 
 async function bootstrap(): Promise<void> {
   const initialEnv = process.env['NODE_ENV'] ?? 'development';
@@ -28,7 +28,6 @@ async function bootstrap(): Promise<void> {
 
   // Defense-in-depth CSRF Origin check for cookie-authenticated state-changing requests
   const mutatingMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-  const allowedOriginSet = new Set(config.allowedOrigins);
   app.use((req: Request, res: Response, next: NextFunction) => {
     const hasSessionCookie = Boolean(
       (req.cookies as Record<string, unknown> | undefined)?.[AUTH_CONSTANTS.SESSION_COOKIE_NAME],
@@ -38,7 +37,7 @@ async function bootstrap(): Promise<void> {
       mutatingMethods.has(req.method) &&
       hasSessionCookie &&
       typeof origin === 'string' &&
-      !allowedOriginSet.has(origin)
+      !isOriginAllowed(origin, config)
     ) {
       res.status(403).json({
         success: false,
@@ -55,7 +54,12 @@ async function bootstrap(): Promise<void> {
   });
 
   app.enableCors({
-    origin: config.allowedOrigins,
+    origin: (
+      origin: string | undefined,
+      callback: (err: Error | null, allow?: boolean) => void,
+    ) => {
+      callback(null, isOriginAllowed(origin, config));
+    },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Ping-Client'],
@@ -63,7 +67,7 @@ async function bootstrap(): Promise<void> {
 
   app.useGlobalFilters(new AllExceptionsFilter());
 
-  await app.listen(config.port);
+  await app.listen(config.port, '0.0.0.0');
   Logger.log(`Ping API listening on http://localhost:${config.port}`, 'Bootstrap');
 }
 

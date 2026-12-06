@@ -161,22 +161,61 @@ export class NotificationsService implements OnModuleInit {
         return;
       }
 
-      const created = await this.prisma.notification.create({
-        data: {
-          recipientId: event.recipientId,
-          actorId: event.actorId,
-          type,
-          postId: event.postId ?? null,
-          replyId: event.replyId ?? null,
-        },
-        select: NOTIFICATION_SELECT,
-      });
+      const isDeduplicatedType = type === 'LIKE' || type === 'REPOST' || type === 'FOLLOW';
+      let savedNotification: SelectedNotification;
+
+      if (isDeduplicatedType) {
+        const existing = await this.prisma.notification.findFirst({
+          where: {
+            recipientId: event.recipientId,
+            actorId: event.actorId,
+            type,
+            postId: event.postId ?? null,
+          },
+          orderBy: { createdAt: 'desc' },
+          select: { id: true },
+        });
+
+        if (existing) {
+          savedNotification = (await this.prisma.notification.update({
+            where: { id: existing.id },
+            data: {
+              isRead: false,
+              readAt: null,
+              createdAt: new Date(),
+            },
+            select: NOTIFICATION_SELECT,
+          })) as SelectedNotification;
+        } else {
+          savedNotification = (await this.prisma.notification.create({
+            data: {
+              recipientId: event.recipientId,
+              actorId: event.actorId,
+              type,
+              postId: event.postId ?? null,
+              replyId: event.replyId ?? null,
+            },
+            select: NOTIFICATION_SELECT,
+          })) as SelectedNotification;
+        }
+      } else {
+        savedNotification = (await this.prisma.notification.create({
+          data: {
+            recipientId: event.recipientId,
+            actorId: event.actorId,
+            type,
+            postId: event.postId ?? null,
+            replyId: event.replyId ?? null,
+          },
+          select: NOTIFICATION_SELECT,
+        })) as SelectedNotification;
+      }
 
       const unreadCount = await this.prisma.notification.count({
         where: { recipientId: event.recipientId, isRead: false },
       });
 
-      const dto = this.toNotificationDto(created as SelectedNotification);
+      const dto = this.toNotificationDto(savedNotification);
       this.gateway.emitNewNotification(event.recipientId, dto, unreadCount);
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Unknown error';

@@ -150,7 +150,9 @@ export const updateUserProfileSchema = z.object({
   username: usernameSchema.optional(),
   bio: z.union([bioSchema, z.null()]).optional(),
   avatarUrl: imageUrlSchema.optional(),
+  avatarFileId: z.string().trim().max(256).nullable().optional(),
   coverImageUrl: imageUrlSchema.optional(),
+  coverImageFileId: z.string().trim().max(256).nullable().optional(),
 });
 
 export const checkUsernameSchema = z.object({

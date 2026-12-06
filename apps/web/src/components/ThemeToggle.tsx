@@ -2,12 +2,13 @@
 
 import { Moon, Sun } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { safeGetLocalStorage, safeSetLocalStorage } from '@/lib/storage';
 
 export function ThemeToggle({ showLabel = false }: { showLabel?: boolean }) {
   const [isDark, setIsDark] = useState(true);
 
   useEffect(() => {
-    const saved = localStorage.getItem('ping_theme');
+    const saved = safeGetLocalStorage('ping_theme');
     if (saved === 'light') {
       document.documentElement.classList.remove('dark');
       setIsDark(false);
@@ -22,7 +23,7 @@ export function ThemeToggle({ showLabel = false }: { showLabel?: boolean }) {
   const toggle = () => {
     const nextDark = !isDark;
     document.documentElement.classList.toggle('dark', nextDark);
-    localStorage.setItem('ping_theme', nextDark ? 'dark' : 'light');
+    safeSetLocalStorage('ping_theme', nextDark ? 'dark' : 'light');
     setIsDark(nextDark);
   };
 

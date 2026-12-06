@@ -18,7 +18,13 @@ export const AUTH_CONSTANTS = {
   POST_MAX_MEDIA: 4,
   POST_ALT_TEXT_MAX_LENGTH: 500,
   POST_ATTACHMENT_ALT_MAX_LENGTH: 300,
-  POST_MEDIA_MAX_BYTES: 5 * 1024 * 1024,
+  POST_MEDIA_MAX_BYTES: 10 * 1024 * 1024,
+  IMAGE_MEDIA_MAX_BYTES: 10 * 1024 * 1024,
+  VIDEO_MEDIA_MAX_BYTES: 50 * 1024 * 1024,
+  ALLOWED_IMAGE_MIME_TYPES: ['image/jpeg', 'image/png', 'image/webp', 'image/avif'],
+  ALLOWED_VIDEO_MIME_TYPES: ['video/mp4', 'video/webm'],
+  ALLOWED_IMAGE_EXTENSIONS: ['.jpg', '.jpeg', '.png', '.webp', '.avif'],
+  ALLOWED_VIDEO_EXTENSIONS: ['.mp4', '.webm'],
 } as const;
 
 export const RESERVED_USERNAMES = new Set([

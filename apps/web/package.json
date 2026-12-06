@@ -10,6 +10,7 @@
     "lint": "next lint"
   },
   "dependencies": {
+    "@imagekit/javascript": "^5.5.1",
     "@ping/shared": "*",
     "@ping/validation": "*",
     "lucide-react": "^1.88.0",

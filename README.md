@@ -7,7 +7,7 @@ Ping is a TypeScript monorepo for a modern dark-mode social networking platform 
 ```text
 ping/
 ├── apps/
-│   ├── api/          # NestJS REST API (Auth, OTP, Sessions, Argon2id, Resend)
+│   ├── api/          # NestJS REST API (Auth, OTP, Sessions, Argon2id, Gmail SMTP)
 │   ├── web/          # Next.js 16 + Tailwind CSS v4 authentication UI
 │   └── mobile/       # Expo + React Native Android authentication UI
 ├── packages/
@@ -57,8 +57,8 @@ Generate strong secrets for `SESSION_SECRET` and `OTP_SECRET`:
 openssl rand -hex 32
 ```
 
-> **Note on Email Delivery (`RESEND_API_KEY`)**:
-> Set `RESEND_API_KEY` to send real verification emails via Resend. When `RESEND_API_KEY` is empty in `NODE_ENV=development`, the API emits a dev-only preview log so local flows can be tested without external email credentials. OTPs and passwords are never logged in production.
+> **Note on Email Delivery (`SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`)**:
+> Configure `SMTP_HOST="smtp.gmail.com"`, `SMTP_PORT=587`, `SMTP_SECURE=false`, `SMTP_USER`, `SMTP_PASS` (Gmail App Password), and `SMTP_FROM` in `.env` to send verification emails via Gmail SMTP. When SMTP credentials are empty in `NODE_ENV=development`, the API skips outbound email delivery without failing startup. OTPs, passwords, and SMTP secrets are never logged.
 
 ## 4. Run Database Migrations
 

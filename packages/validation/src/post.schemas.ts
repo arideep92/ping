@@ -20,6 +20,7 @@ export const postMediaItemSchema = z.object({
       message: 'Media URL must use http:// or https://',
     }),
   mediaType: z.enum(['IMAGE', 'VIDEO']).default('IMAGE'),
+  mediaFileId: z.string().trim().max(256).nullable().optional(),
   altText: z
     .string()
     .trim()
@@ -28,19 +29,6 @@ export const postMediaItemSchema = z.object({
       `Alt text must be at most ${AUTH_CONSTANTS.POST_ALT_TEXT_MAX_LENGTH} characters`,
     )
     .optional(),
-});
-
-export const presignPostMediaSchema = z.object({
-  mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp', 'image/gif'], {
-    message: 'Unsupported image type. Allowed: JPEG, PNG, WebP, GIF.',
-  }),
-  fileSize: z
-    .number()
-    .int()
-    .min(1, 'File cannot be empty')
-    .max(AUTH_CONSTANTS.POST_MEDIA_MAX_BYTES, 'Image must be 5 MB or smaller'),
-  width: z.number().int().min(1).max(20000).optional(),
-  height: z.number().int().min(1).max(20000).optional(),
 });
 
 export const postAttachmentInputSchema = z.object({
@@ -68,42 +56,56 @@ export const linkPreviewQuerySchema = z.object({
   url: linkPreviewUrlSchema,
 });
 
-export const createPostSchema = z.object({
-  content: postContentSchema,
-  media: z
-    .array(postMediaItemSchema)
-    .max(
-      AUTH_CONSTANTS.POST_MAX_MEDIA,
-      `A post can have at most ${AUTH_CONSTANTS.POST_MAX_MEDIA} attachments`,
-    )
-    .optional(),
-  attachmentIds: z
-    .array(z.string().trim().min(1).max(128))
-    .max(
-      AUTH_CONSTANTS.POST_MAX_MEDIA,
-      `A post can have at most ${AUTH_CONSTANTS.POST_MAX_MEDIA} attachments`,
-    )
-    .optional(),
-  attachments: z
-    .array(postAttachmentInputSchema)
-    .max(
-      AUTH_CONSTANTS.POST_MAX_MEDIA,
-      `A post can have at most ${AUTH_CONSTANTS.POST_MAX_MEDIA} attachments`,
-    )
-    .optional(),
-  linkPreviewUrl: linkPreviewUrlSchema.optional().nullable(),
-});
+export const createPostSchema = z
+  .object({
+    content: postContentSchema,
+    media: z
+      .array(postMediaItemSchema)
+      .max(
+        AUTH_CONSTANTS.POST_MAX_MEDIA,
+        `A post can have at most ${AUTH_CONSTANTS.POST_MAX_MEDIA} attachments`,
+      )
+      .optional(),
+    attachmentIds: z
+      .array(z.string().trim().min(1).max(128))
+      .max(
+        AUTH_CONSTANTS.POST_MAX_MEDIA,
+        `A post can have at most ${AUTH_CONSTANTS.POST_MAX_MEDIA} attachments`,
+      )
+      .optional(),
+    attachments: z
+      .array(postAttachmentInputSchema)
+      .max(
+        AUTH_CONSTANTS.POST_MAX_MEDIA,
+        `A post can have at most ${AUTH_CONSTANTS.POST_MAX_MEDIA} attachments`,
+      )
+      .optional(),
+    linkPreviewUrl: linkPreviewUrlSchema.optional().nullable(),
+  })
+  .superRefine((data, ctx) => {
+    const uniqueAttachmentIds = new Set<string>([
+      ...(data.attachmentIds ?? []),
+      ...(data.attachments?.map((item) => item.id) ?? []),
+    ]);
+    const totalMedia = (data.media?.length ?? 0) + uniqueAttachmentIds.size;
+    if (totalMedia > AUTH_CONSTANTS.POST_MAX_MEDIA) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `A post can have at most ${AUTH_CONSTANTS.POST_MAX_MEDIA} attachments`,
+      });
+    }
+  });
 
 export const createReplySchema = z.object({
   content: postContentSchema,
 });
 
 export const postPaginationQuerySchema = z.object({
-  cursor: z.string().trim().min(1).max(128).optional(),
+  cursor: z.string().trim().min(1).max(256).optional(),
   limit: z.coerce.number().int().min(1).max(50).default(20),
+  mode: z.enum(['discover', 'following']).default('discover'),
 });
 
-export type PresignPostMediaInput = z.infer<typeof presignPostMediaSchema>;
 export type PostMediaItemInput = z.infer<typeof postMediaItemSchema>;
 export type PostAttachmentInput = z.infer<typeof postAttachmentInputSchema>;
 export type LinkPreviewQueryInput = z.infer<typeof linkPreviewQuerySchema>;

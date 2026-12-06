@@ -1,7 +1,7 @@
 'use client';
 
-import type { AuthUserDto, PostDto } from '@ping/shared';
-import { Bell, Bookmark, Feather, Home, LogOut, Settings, User } from 'lucide-react';
+import type { AuthUserDto, PostDto, TrendingTagDto } from '@ping/shared';
+import { Bell, Bookmark, Feather, Home, LogOut, Search, Settings, User } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -13,7 +13,7 @@ import { PingLogo } from './PingLogo';
 import { ProfileAvatar } from './ProfileAvatar';
 import { ThemeToggle } from './ThemeToggle';
 import { useToast } from './ToastProvider';
-import { authApi } from '@/lib/api';
+import { authApi, searchApi } from '@/lib/api';
 
 interface AppShellProps {
   user: AuthUserDto | null;
@@ -28,7 +28,21 @@ export function AppShell({ user, children, onPostCreated, onSignedOut }: AppShel
   const { unreadCount, socketConnected } = useNotifications();
   const { pushToast } = useToast();
   const [composeOpen, setComposeOpen] = useState(false);
+  const [trendingTags, setTrendingTags] = useState<TrendingTagDto[]>([]);
   const gPressedAtRef = useRef<number>(0);
+
+  useEffect(() => {
+    let active = true;
+    searchApi
+      .getTrendingTags({ limit: 5 })
+      .then((res) => {
+        if (active) setTrendingTags(res.items);
+      })
+      .catch(() => null);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!user) return;
@@ -85,6 +99,12 @@ export function AppShell({ user, children, onPostCreated, onSignedOut }: AppShel
   const navLinks = user
     ? [
         { href: '/home', label: 'Feed', icon: Home, active: pathname === '/home' },
+        {
+          href: '/explore',
+          label: 'Explore',
+          icon: Search,
+          active: pathname === '/explore',
+        },
         {
           href: '/notifications',
           label: 'Notifications',
@@ -369,6 +389,39 @@ export function AppShell({ user, children, onPostCreated, onSignedOut }: AppShel
                 </p>
               </div>
             )}
+
+            {trendingTags.length > 0 ? (
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+                <div className="flex items-center justify-between">
+                  <p className="text-[11px] font-semibold uppercase tracking-widest text-[var(--text-muted)]">
+                    Trending on Ping
+                  </p>
+                  <Link
+                    href="/explore"
+                    className="text-[11px] font-semibold text-[var(--accent)] hover:underline"
+                  >
+                    See all
+                  </Link>
+                </div>
+                <ul className="mt-3 space-y-2">
+                  {trendingTags.map((item) => (
+                    <li key={item.tag}>
+                      <Link
+                        href={`/explore?q=${encodeURIComponent(`#${item.tag}`)}&type=tags`}
+                        className="flex items-center justify-between rounded-lg px-2 py-1.5 transition-colors hover:bg-[var(--bg-elevated)]"
+                      >
+                        <span className="truncate text-xs font-semibold text-sky-600 dark:text-sky-400">
+                          #{item.tag}
+                        </span>
+                        <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                          {item.count}
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
           </div>
         </aside>
       </div>

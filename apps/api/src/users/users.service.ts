@@ -1,4 +1,4 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Optional } from '@nestjs/common';
 import {
   ApiErrorCode,
   type MeResult,
@@ -10,6 +10,7 @@ import {
 import { usernameSchema, type UpdateUserProfileInput } from '@ping/validation';
 import { AuthService } from '../auth/auth.service';
 import { AppException } from '../common/errors/app-exception';
+import { MediaService } from '../media/media.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 const PUBLIC_PROFILE_SELECT = {
@@ -31,6 +32,7 @@ export class UsersService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(AuthService) private readonly authService: AuthService,
+    @Optional() @Inject(MediaService) private readonly mediaService?: MediaService,
   ) {}
 
   async getMyProfile(userId: string): Promise<MeResult> {
@@ -71,12 +73,53 @@ export class UsersService {
       }
     }
 
+    const existingUser = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { avatarFileId: true, coverImageFileId: true },
+    });
+
     const normalizedBio =
       input.bio === undefined
         ? undefined
         : input.bio === null || input.bio === ''
           ? null
           : input.bio;
+
+    const nextAvatarFileId =
+      input.avatarUrl === null
+        ? null
+        : input.avatarFileId !== undefined
+          ? input.avatarFileId
+          : undefined;
+    const nextCoverFileId =
+      input.coverImageUrl === null
+        ? null
+        : input.coverImageFileId !== undefined
+          ? input.coverImageFileId
+          : undefined;
+
+    const fileIdsToVerify = [nextAvatarFileId, nextCoverFileId].filter(
+      (id): id is string => typeof id === 'string' && id.length > 0,
+    );
+    if (fileIdsToVerify.length > 0 && 'mediaAsset' in this.prisma && this.prisma.mediaAsset) {
+      const ownedAssets = await this.prisma.mediaAsset.findMany({
+        where: {
+          fileId: { in: fileIdsToVerify },
+          uploaderId: userId,
+        },
+        select: { fileId: true },
+      });
+      const ownedSet = new Set(ownedAssets.map((a) => a.fileId));
+      for (const fileId of fileIdsToVerify) {
+        if (!ownedSet.has(fileId)) {
+          throw new AppException({
+            code: ApiErrorCode.FORBIDDEN,
+            statusCode: HttpStatus.FORBIDDEN,
+            message: 'You do not have permission to use the referenced media file',
+          });
+        }
+      }
+    }
 
     const updatedUser = await this.prisma.user.update({
       where: { id: userId },
@@ -85,10 +128,31 @@ export class UsersService {
         ...(input.username !== undefined ? { username: input.username } : {}),
         ...(normalizedBio !== undefined ? { bio: normalizedBio } : {}),
         ...(input.avatarUrl !== undefined ? { avatarUrl: input.avatarUrl } : {}),
+        ...(nextAvatarFileId !== undefined ? { avatarFileId: nextAvatarFileId } : {}),
         ...(input.coverImageUrl !== undefined ? { coverImageUrl: input.coverImageUrl } : {}),
+        ...(nextCoverFileId !== undefined ? { coverImageFileId: nextCoverFileId } : {}),
         profileCompleted: true,
       },
     });
+
+    if (this.mediaService && existingUser) {
+      if (
+        existingUser.avatarFileId &&
+        nextAvatarFileId !== undefined &&
+        nextAvatarFileId !== existingUser.avatarFileId
+      ) {
+        await this.mediaService.deleteMedia(userId, existingUser.avatarFileId).catch(() => null);
+      }
+      if (
+        existingUser.coverImageFileId &&
+        nextCoverFileId !== undefined &&
+        nextCoverFileId !== existingUser.coverImageFileId
+      ) {
+        await this.mediaService
+          .deleteMedia(userId, existingUser.coverImageFileId)
+          .catch(() => null);
+      }
+    }
 
     return {
       user: this.authService.toAuthUserDto(updatedUser),

@@ -57,6 +57,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
       } else if (status === HttpStatus.UNAUTHORIZED) {
         code = ApiErrorCode.UNAUTHORIZED;
         message = 'Authentication required';
+      } else if (status === HttpStatus.FORBIDDEN) {
+        code = ApiErrorCode.FORBIDDEN;
+        message = exception.message || 'Forbidden';
       } else if (status === HttpStatus.BAD_REQUEST) {
         code = ApiErrorCode.VALIDATION_ERROR;
         message = exception.message;

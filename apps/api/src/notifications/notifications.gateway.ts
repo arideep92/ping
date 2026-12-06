@@ -13,7 +13,9 @@ import {
 } from '@ping/shared';
 import type { Server, Socket } from 'socket.io';
 import { AuthService } from '../auth/auth.service';
-import { loadAppConfig } from '../config/env';
+import { isOriginAllowed, loadAppConfig } from '../config/env';
+
+const GATEWAY_APP_CONFIG = loadAppConfig();
 
 function parseCookieHeader(cookieHeader: string | undefined): Record<string, string> {
   if (!cookieHeader) return {};
@@ -66,7 +68,7 @@ function extractSocketToken(client: Socket): string | undefined {
         callback(null, true);
         return;
       }
-      const allowed = loadAppConfig().allowedOrigins.includes(origin);
+      const allowed = isOriginAllowed(origin, GATEWAY_APP_CONFIG);
       callback(allowed ? null : new Error('Origin not allowed'), allowed);
     },
     credentials: true,
